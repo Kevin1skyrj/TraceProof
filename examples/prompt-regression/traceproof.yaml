@@ -1,0 +1,15 @@
+# Thresholds for the simulated assistant in app.py. They describe this fixture only.
+evaluation:
+  dataset: cases.jsonl
+  evaluators:
+    - contains
+    - citation_ids
+    - refusal
+    - {name: recall_at_k, config: {k: 3}}
+  thresholds:
+    contains: 1.0
+    citation_ids: 1.0
+    refusal: 1.0
+    retrieval_recall: 1.0
+    max_regressions: 0
+    max_evaluator_errors: 0
