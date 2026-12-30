@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraceProof · Run comparison</title>
+<style>
+:root{color-scheme:light;--ink:#132e34;--green:#075d53;--line:#d8e0df;--red:#a23a26}
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;font:15px/1.52 system-ui;color:var(--ink)}
+main,header>div{max-width:1120px;margin:auto;padding:0 24px}header{background:#12383a;color:white}
+header>div,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{padding-block:18px}
+strong{font-size:21px;letter-spacing:-.7px}header span{color:#b8ded2;font:13px monospace}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.5px;margin:36px 0 5px;line-height:1.2}p{margin:0 0 22px;color:#4f666a}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:white;border-radius:12px;margin:22px 0 38px}
+.metric{padding:20px;border-right:1px solid var(--line)}.metric:last-child{border:0}
+.metric b{display:block;font-size:28px;letter-spacing:-.9px;font-weight:600}.metric span,small{color:#506469;font-size:13px}h2{margin:0;font-size:21px}
+input,select{font:inherit;font-size:14px;padding:9px 12px;background:white;border:1px solid #bbc9c7;border-radius:6px;color:inherit;max-width:100%}
+#list{margin-top:14px;background:white;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+details{border-bottom:1px solid var(--line)}details:last-child{border:none}summary{display:grid;cursor:pointer;grid-template-columns:68px 1fr 104px 25px;align-items:center;gap:10px;padding:15px 18px}
+summary:hover,details[open]{background:#f1f8f6}summary:after{content:'+';font-size:20px}details[open] summary:after{content:'−'}code{font:13px monospace;color:#4f6569}
+.tag{font:600 12px system-ui;text-transform:capitalize;border-radius:6px;padding:5px 9px;text-align:center;background:#e7f5ef;color:#106353}
+.regression,.failing{background:#fbeae4;color:var(--red)}.fixed{background:#e0edfb;color:#205884}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 18px 18px;gap:12px;overflow-wrap:anywhere}
+.box{background:white;border:1px solid var(--line);border-radius:7px;padding:14px;font-size:14px}.box b,.box small{display:block}.box b{color:var(--green);margin-bottom:8px}.box small{margin:5px 0}
+footer{font-size:13px;color:#54686a;margin:20px 0 48px}.bad{color:var(--red)!important}
+@media(max-width:740px){.metrics{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.metric{padding:12px}.metric b{font-size:21px}summary{grid-template-columns:1fr 84px 12px;padding:13px;font-size:13px}summary code{display:none}main{padding:0 14px}}
+</style></head><body><header><div><strong>TraceProof</strong><span id="label"></span></div></header><main>
+<h1>Run comparison</h1><p id="summary"></p><div class="metrics" id="metrics"></div>
+<div class="flex"><h2 id="count">Test cases</h2><div class="flex"><input type="search" id="filter" placeholder="Find a case or issue" aria-label="Find a case or issue"><select id="status" aria-label="Filter by outcome"><option value="">All outcomes</option><option value="regression">Regressions</option><option value="fixed">Fixed</option><option value="passing">Passing</option><option value="failing">Still failing</option></select></div></div>
+<div id="list"></div><footer>Answers use exact text matching after case and whitespace normalization. Citation checks compare source IDs. Cost and latency come from the supplied traces.</footer></main>
+<script type="application/json" id="data">__PAYLOAD__</script>
+<script>
+const by=id=>document.getElementById(id),d=JSON.parse(by('data').textContent),a=d.baseline,b=d.candidate;
+function add(parent,tag,txt,cls=''){const el=document.createElement(tag);el.className=cls;el.textContent=txt;parent.append(el);return el}
+const pretty=(value,unit)=>value==null?'Unknown':unit==='$'?'$'+value.toFixed(4):value+unit;
+by('label').textContent=d.label;
+by('summary').textContent=d.regressions+' new failures and '+d.fixed+' fixes across '+d.cases.length+' matched cases. Expand a row to compare answers and citations.';
+function stat(title,value,sub){let m=add(by('metrics'),'div','','metric');add(m,'span',title);add(m,'b',value);add(m,'span',sub)}
+stat('Passing cases',b.passed+' / '+b.total,'Baseline '+a.passed+' / '+a.total);
+stat('New failures',d.regressions,d.fixed+' previously failing cases fixed');
+stat('Median latency',pretty(b.latency_ms,' ms'),'Baseline '+pretty(a.latency_ms,' ms'));
+stat('Total cost',pretty(b.cost_usd,'$'),'Baseline '+pretty(a.cost_usd,'$'));
+function render(){
+ const q=by('filter').value.trim().toLowerCase(),s=by('status').value,L=by('list');L.replaceChildren();
+ const rows=d.cases.filter(r=>(!s||r.status===s)&&[r.id,r.case.question,r.status,...r.before,...r.after].join(' ').toLowerCase().includes(q));
+ by('count').textContent='Test cases ('+rows.length+')';if(!rows.length)add(L,'div','No matching cases.','metric');
+ for(const r of rows){
+ let det=add(L,'details',''),sm=add(det,'summary','');add(sm,'code',r.id);add(sm,'span',r.case.question);add(sm,'span',r.status,'tag '+r.status);
+ let g=add(det,'div','','grid');
+ for(const [h,t,issues] of [['Expected',r.case,[]],['Baseline',r.baseline,r.before],['Candidate',r.candidate,r.after]]){
+ let box=add(g,'div','','box');add(box,'b',h);add(box,'div',t.answer);add(box,'small','Tool · '+t.tool);add(box,'small','Sources · '+(t.sources.join(', ')||'none'));
+ if('error' in t){add(box,'small',pretty(t.latency_ms,' ms')+' · '+pretty(t.cost_usd,'$'));add(box,'small',(t.input_tokens??'—')+' in / '+(t.output_tokens??'—')+' out');if(t.error)add(box,'small',t.error,'bad');add(box,'b',issues.join(', ')||'Passed',issues.length?'bad':'')}
+ }}}
+by('filter').oninput=render;by('status').onchange=render;render();
+</script></body></html>

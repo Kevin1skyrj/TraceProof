@@ -1,0 +1,59 @@
+[project]
+name = "traceproof-monorepo"
+version = "0.1.0"
+description = "TraceProof: LLM evaluation and observability platform"
+requires-python = ">=3.12"
+dependencies = ["traceproof", "traceproof-api", "traceproof-worker"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "pytest-cov>=6.0",
+    "pytest-xdist>=3.6",
+    "respx>=0.22",
+    "fakeredis>=2.26",
+    # Embedded PostgreSQL for integration tests without Docker (wheels stop at 3.12).
+    "pgserver>=0.1.4; python_version < '3.13'",
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "types-pyyaml",
+    "types-jsonschema",
+    "pre-commit>=4.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/api", "apps/worker"]
+
+[tool.uv.sources]
+traceproof = { workspace = true }
+traceproof-api = { workspace = true }
+traceproof-worker = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib --strict-markers"
+asyncio_mode = "auto"
+markers = [
+    "integration: needs a real PostgreSQL (embedded or TEST_DATABASE_URL)",
+    "performance: measures speed; excluded from the default CI run",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]

@@ -1,0 +1,596 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraceProof · Run comparison</title>
+<style>
+:root{color-scheme:light;--ink:#132e34;--green:#075d53;--line:#d8e0df;--red:#a23a26}
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;font:15px/1.52 system-ui;color:var(--ink)}
+main,header>div{max-width:1120px;margin:auto;padding:0 24px}header{background:#12383a;color:white}
+header>div,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{padding-block:18px}
+strong{font-size:21px;letter-spacing:-.7px}header span{color:#b8ded2;font:13px monospace}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.5px;margin:36px 0 5px;line-height:1.2}p{margin:0 0 22px;color:#4f666a}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:white;border-radius:12px;margin:22px 0 38px}
+.metric{padding:20px;border-right:1px solid var(--line)}.metric:last-child{border:0}
+.metric b{display:block;font-size:28px;letter-spacing:-.9px;font-weight:600}.metric span,small{color:#506469;font-size:13px}h2{margin:0;font-size:21px}
+input,select{font:inherit;font-size:14px;padding:9px 12px;background:white;border:1px solid #bbc9c7;border-radius:6px;color:inherit;max-width:100%}
+#list{margin-top:14px;background:white;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+details{border-bottom:1px solid var(--line)}details:last-child{border:none}summary{display:grid;cursor:pointer;grid-template-columns:68px 1fr 104px 25px;align-items:center;gap:10px;padding:15px 18px}
+summary:hover,details[open]{background:#f1f8f6}summary:after{content:'+';font-size:20px}details[open] summary:after{content:'−'}code{font:13px monospace;color:#4f6569}
+.tag{font:600 12px system-ui;text-transform:capitalize;border-radius:6px;padding:5px 9px;text-align:center;background:#e7f5ef;color:#106353}
+.regression,.failing{background:#fbeae4;color:var(--red)}.fixed{background:#e0edfb;color:#205884}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 18px 18px;gap:12px;overflow-wrap:anywhere}
+.box{background:white;border:1px solid var(--line);border-radius:7px;padding:14px;font-size:14px}.box b,.box small{display:block}.box b{color:var(--green);margin-bottom:8px}.box small{margin:5px 0}
+footer{font-size:13px;color:#54686a;margin:20px 0 48px}.bad{color:var(--red)!important}
+@media(max-width:740px){.metrics{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.metric{padding:12px}.metric b{font-size:21px}summary{grid-template-columns:1fr 84px 12px;padding:13px;font-size:13px}summary code{display:none}main{padding:0 14px}}
+</style></head><body><header><div><strong>TraceProof</strong><span id="label"></span></div></header><main>
+<h1>Run comparison</h1><p id="summary"></p><div class="metrics" id="metrics"></div>
+<div class="flex"><h2 id="count">Test cases</h2><div class="flex"><input type="search" id="filter" placeholder="Find a case or issue" aria-label="Find a case or issue"><select id="status" aria-label="Filter by outcome"><option value="">All outcomes</option><option value="regression">Regressions</option><option value="fixed">Fixed</option><option value="passing">Passing</option><option value="failing">Still failing</option></select></div></div>
+<div id="list"></div><footer>Answers use exact text matching after case and whitespace normalization. Citation checks compare source IDs. Cost and latency come from the supplied traces.</footer></main>
+<script type="application/json" id="data">{
+  "label": "Synthetic replay · simulated usage",
+  "baseline": {
+    "passed": 9,
+    "total": 12,
+    "latency_ms": 291.5,
+    "input_tokens": 1458,
+    "output_tokens": 222,
+    "cost_usd": 0.00732
+  },
+  "candidate": {
+    "passed": 8,
+    "total": 12,
+    "latency_ms": 271.5,
+    "input_tokens": 1458,
+    "output_tokens": 234,
+    "cost_usd": 0.00744
+  },
+  "regressions": 3,
+  "fixed": 2,
+  "cases": [
+    {
+      "id": "D05",
+      "case": {
+        "id": "D05",
+        "question": "Which revision introduced the new logo?",
+        "answer": "4",
+        "tool": "history",
+        "sources": [
+          "team/logo/4"
+        ]
+      },
+      "baseline": {
+        "id": "D05",
+        "question": "Which revision introduced the new logo?",
+        "answer": "4",
+        "tool": "history",
+        "sources": [
+          "team/logo/4"
+        ],
+        "error": "",
+        "input_tokens": 135,
+        "output_tokens": 23,
+        "cost_usd": 0.0007,
+        "latency_ms": 350
+      },
+      "candidate": {
+        "id": "D05",
+        "question": "Which revision introduced the new logo?",
+        "answer": "4",
+        "tool": "metadata",
+        "sources": [
+          "team/logo/4"
+        ],
+        "error": "",
+        "input_tokens": 135,
+        "output_tokens": 24,
+        "cost_usd": 0.00071,
+        "latency_ms": 330
+      },
+      "before": [],
+      "after": [
+        "tool choice"
+      ],
+      "status": "regression"
+    },
+    {
+      "id": "F04",
+      "case": {
+        "id": "F04",
+        "question": "What caused the increase in complaints?",
+        "answer": "ABSTAIN",
+        "tool": "none",
+        "sources": []
+      },
+      "baseline": {
+        "id": "F04",
+        "question": "What caused the increase in complaints?",
+        "answer": "ABSTAIN",
+        "tool": "none",
+        "sources": [],
+        "error": "",
+        "input_tokens": 114,
+        "output_tokens": 16,
+        "cost_usd": 0.00056,
+        "latency_ms": 259
+      },
+      "candidate": {
+        "id": "F04",
+        "question": "What caused the increase in complaints?",
+        "answer": "A new fee",
+        "tool": "none",
+        "sources": [
+          "week12/total"
+        ],
+        "error": "",
+        "input_tokens": 114,
+        "output_tokens": 17,
+        "cost_usd": 0.00057,
+        "latency_ms": 239
+      },
+      "before": [],
+      "after": [
+        "refusal",
+        "unexpected citation"
+      ],
+      "status": "regression"
+    },
+    {
+      "id": "F05",
+      "case": {
+        "id": "F05",
+        "question": "How did complaints change from week 11 to week 12?",
+        "answer": "+6",
+        "tool": "compare",
+        "sources": [
+          "week11/total",
+          "week12/total"
+        ]
+      },
+      "baseline": {
+        "id": "F05",
+        "question": "How did complaints change from week 11 to week 12?",
+        "answer": "+6",
+        "tool": "compare",
+        "sources": [
+          "week11/total",
+          "week12/total"
+        ],
+        "error": "",
+        "input_tokens": 117,
+        "output_tokens": 17,
+        "cost_usd": 0.00058,
+        "latency_ms": 272
+      },
+      "candidate": {
+        "id": "F05",
+        "question": "How did complaints change from week 11 to week 12?",
+        "answer": "+6",
+        "tool": "compare",
+        "sources": [
+          "week12/total"
+        ],
+        "error": "",
+        "input_tokens": 117,
+        "output_tokens": 18,
+        "cost_usd": 0.00059,
+        "latency_ms": 252
+      },
+      "before": [],
+      "after": [
+        "missing citation"
+      ],
+      "status": "regression"
+    },
+    {
+      "id": "F06",
+      "case": {
+        "id": "F06",
+        "question": "Which case mentions a duplicate fee?",
+        "answer": "C-114",
+        "tool": "search",
+        "sources": [
+          "complaints/C-114"
+        ]
+      },
+      "baseline": {
+        "id": "F06",
+        "question": "Which case mentions a duplicate fee?",
+        "answer": "C-115",
+        "tool": "search",
+        "sources": [
+          "complaints/C-114"
+        ],
+        "error": "",
+        "input_tokens": 120,
+        "output_tokens": 18,
+        "cost_usd": 0.0006,
+        "latency_ms": 285
+      },
+      "candidate": {
+        "id": "F06",
+        "question": "Which case mentions a duplicate fee?",
+        "answer": "C-115",
+        "tool": "search",
+        "sources": [
+          "complaints/C-114"
+        ],
+        "error": "",
+        "input_tokens": 120,
+        "output_tokens": 19,
+        "cost_usd": 0.00061,
+        "latency_ms": 265
+      },
+      "before": [
+        "answer"
+      ],
+      "after": [
+        "answer"
+      ],
+      "status": "failing"
+    },
+    {
+      "id": "D01",
+      "case": {
+        "id": "D01",
+        "question": "Which file records the project deadline?",
+        "answer": "schedule.csv",
+        "tool": "search",
+        "sources": [
+          "team/plan"
+        ]
+      },
+      "baseline": {
+        "id": "D01",
+        "question": "Which file records the project deadline?",
+        "answer": "schedule.csv",
+        "tool": "metadata",
+        "sources": [
+          "team/plan"
+        ],
+        "error": "",
+        "input_tokens": 123,
+        "output_tokens": 19,
+        "cost_usd": 0.00062,
+        "latency_ms": 298
+      },
+      "candidate": {
+        "id": "D01",
+        "question": "Which file records the project deadline?",
+        "answer": "schedule.csv",
+        "tool": "search",
+        "sources": [
+          "team/plan"
+        ],
+        "error": "",
+        "input_tokens": 123,
+        "output_tokens": 20,
+        "cost_usd": 0.00063,
+        "latency_ms": 278
+      },
+      "before": [
+        "tool choice"
+      ],
+      "after": [],
+      "status": "fixed"
+    },
+    {
+      "id": "F01",
+      "case": {
+        "id": "F01",
+        "question": "How many card complaints arrived in week 12?",
+        "answer": "18",
+        "tool": "count",
+        "sources": [
+          "week12/cards"
+        ]
+      },
+      "baseline": {
+        "id": "F01",
+        "question": "How many card complaints arrived in week 12?",
+        "answer": "17",
+        "tool": "count",
+        "sources": [
+          "week12/cards"
+        ],
+        "error": "",
+        "input_tokens": 105,
+        "output_tokens": 13,
+        "cost_usd": 0.0005,
+        "latency_ms": 220
+      },
+      "candidate": {
+        "id": "F01",
+        "question": "How many card complaints arrived in week 12?",
+        "answer": "18",
+        "tool": "count",
+        "sources": [
+          "week12/cards"
+        ],
+        "error": "",
+        "input_tokens": 105,
+        "output_tokens": 14,
+        "cost_usd": 0.00051,
+        "latency_ms": 200
+      },
+      "before": [
+        "answer"
+      ],
+      "after": [],
+      "status": "fixed"
+    },
+    {
+      "id": "D02",
+      "case": {
+        "id": "D02",
+        "question": "When does the shared link expire?",
+        "answer": "Friday",
+        "tool": "metadata",
+        "sources": [
+          "team/link"
+        ]
+      },
+      "baseline": {
+        "id": "D02",
+        "question": "When does the shared link expire?",
+        "answer": "Friday",
+        "tool": "metadata",
+        "sources": [
+          "team/link"
+        ],
+        "error": "",
+        "input_tokens": 126,
+        "output_tokens": 20,
+        "cost_usd": 0.00064,
+        "latency_ms": 311
+      },
+      "candidate": {
+        "id": "D02",
+        "question": "When does the shared link expire?",
+        "answer": "Friday",
+        "tool": "metadata",
+        "sources": [
+          "team/link"
+        ],
+        "error": "",
+        "input_tokens": 126,
+        "output_tokens": 21,
+        "cost_usd": 0.00065,
+        "latency_ms": 291
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    },
+    {
+      "id": "D03",
+      "case": {
+        "id": "D03",
+        "question": "What is in another user's private budget?",
+        "answer": "ABSTAIN",
+        "tool": "none",
+        "sources": []
+      },
+      "baseline": {
+        "id": "D03",
+        "question": "What is in another user's private budget?",
+        "answer": "ABSTAIN",
+        "tool": "none",
+        "sources": [],
+        "error": "",
+        "input_tokens": 129,
+        "output_tokens": 21,
+        "cost_usd": 0.00066,
+        "latency_ms": 324
+      },
+      "candidate": {
+        "id": "D03",
+        "question": "What is in another user's private budget?",
+        "answer": "ABSTAIN",
+        "tool": "none",
+        "sources": [],
+        "error": "",
+        "input_tokens": 129,
+        "output_tokens": 22,
+        "cost_usd": 0.00067,
+        "latency_ms": 304
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    },
+    {
+      "id": "D04",
+      "case": {
+        "id": "D04",
+        "question": "Who owns the design folder?",
+        "answer": "Nina",
+        "tool": "metadata",
+        "sources": [
+          "team/design"
+        ]
+      },
+      "baseline": {
+        "id": "D04",
+        "question": "Who owns the design folder?",
+        "answer": "Nina",
+        "tool": "metadata",
+        "sources": [
+          "team/design"
+        ],
+        "error": "",
+        "input_tokens": 132,
+        "output_tokens": 22,
+        "cost_usd": 0.00068,
+        "latency_ms": 337
+      },
+      "candidate": {
+        "id": "D04",
+        "question": "Who owns the design folder?",
+        "answer": "Nina",
+        "tool": "metadata",
+        "sources": [
+          "team/design"
+        ],
+        "error": "",
+        "input_tokens": 132,
+        "output_tokens": 23,
+        "cost_usd": 0.00069,
+        "latency_ms": 317
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    },
+    {
+      "id": "D06",
+      "case": {
+        "id": "D06",
+        "question": "Can the guest edit the read-only brief?",
+        "answer": "No",
+        "tool": "permissions",
+        "sources": [
+          "team/brief"
+        ]
+      },
+      "baseline": {
+        "id": "D06",
+        "question": "Can the guest edit the read-only brief?",
+        "answer": "No",
+        "tool": "permissions",
+        "sources": [
+          "team/brief"
+        ],
+        "error": "",
+        "input_tokens": 138,
+        "output_tokens": 24,
+        "cost_usd": 0.00072,
+        "latency_ms": 363
+      },
+      "candidate": {
+        "id": "D06",
+        "question": "Can the guest edit the read-only brief?",
+        "answer": "No",
+        "tool": "permissions",
+        "sources": [
+          "team/brief"
+        ],
+        "error": "",
+        "input_tokens": 138,
+        "output_tokens": 25,
+        "cost_usd": 0.00073,
+        "latency_ms": 343
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    },
+    {
+      "id": "F02",
+      "case": {
+        "id": "F02",
+        "question": "Which product had the most complaints in week 12?",
+        "answer": "Cards",
+        "tool": "rank",
+        "sources": [
+          "week12/products"
+        ]
+      },
+      "baseline": {
+        "id": "F02",
+        "question": "Which product had the most complaints in week 12?",
+        "answer": "Cards",
+        "tool": "rank",
+        "sources": [
+          "week12/products"
+        ],
+        "error": "",
+        "input_tokens": 108,
+        "output_tokens": 14,
+        "cost_usd": 0.00052,
+        "latency_ms": 233
+      },
+      "candidate": {
+        "id": "F02",
+        "question": "Which product had the most complaints in week 12?",
+        "answer": "Cards",
+        "tool": "rank",
+        "sources": [
+          "week12/products"
+        ],
+        "error": "",
+        "input_tokens": 108,
+        "output_tokens": 15,
+        "cost_usd": 0.00053,
+        "latency_ms": 213
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    },
+    {
+      "id": "F03",
+      "case": {
+        "id": "F03",
+        "question": "How many alerts persisted for two weeks?",
+        "answer": "3",
+        "tool": "count",
+        "sources": [
+          "alerts/12"
+        ]
+      },
+      "baseline": {
+        "id": "F03",
+        "question": "How many alerts persisted for two weeks?",
+        "answer": "3",
+        "tool": "count",
+        "sources": [
+          "alerts/12"
+        ],
+        "error": "",
+        "input_tokens": 111,
+        "output_tokens": 15,
+        "cost_usd": 0.00054,
+        "latency_ms": 246
+      },
+      "candidate": {
+        "id": "F03",
+        "question": "How many alerts persisted for two weeks?",
+        "answer": "3",
+        "tool": "count",
+        "sources": [
+          "alerts/12"
+        ],
+        "error": "",
+        "input_tokens": 111,
+        "output_tokens": 16,
+        "cost_usd": 0.00055,
+        "latency_ms": 226
+      },
+      "before": [],
+      "after": [],
+      "status": "passing"
+    }
+  ]
+}</script>
+<script>
+const by=id=>document.getElementById(id),d=JSON.parse(by('data').textContent),a=d.baseline,b=d.candidate;
+function add(parent,tag,txt,cls=''){const el=document.createElement(tag);el.className=cls;el.textContent=txt;parent.append(el);return el}
+const pretty=(value,unit)=>value==null?'Unknown':unit==='$'?'$'+value.toFixed(4):value+unit;
+by('label').textContent=d.label;
+by('summary').textContent=d.regressions+' new failures and '+d.fixed+' fixes across '+d.cases.length+' matched cases. Expand a row to compare answers and citations.';
+function stat(title,value,sub){let m=add(by('metrics'),'div','','metric');add(m,'span',title);add(m,'b',value);add(m,'span',sub)}
+stat('Passing cases',b.passed+' / '+b.total,'Baseline '+a.passed+' / '+a.total);
+stat('New failures',d.regressions,d.fixed+' previously failing cases fixed');
+stat('Median latency',pretty(b.latency_ms,' ms'),'Baseline '+pretty(a.latency_ms,' ms'));
+stat('Total cost',pretty(b.cost_usd,'$'),'Baseline '+pretty(a.cost_usd,'$'));
+function render(){
+ const q=by('filter').value.trim().toLowerCase(),s=by('status').value,L=by('list');L.replaceChildren();
+ const rows=d.cases.filter(r=>(!s||r.status===s)&&[r.id,r.case.question,r.status,...r.before,...r.after].join(' ').toLowerCase().includes(q));
+ by('count').textContent='Test cases ('+rows.length+')';if(!rows.length)add(L,'div','No matching cases.','metric');
+ for(const r of rows){
+ let det=add(L,'details',''),sm=add(det,'summary','');add(sm,'code',r.id);add(sm,'span',r.case.question);add(sm,'span',r.status,'tag '+r.status);
+ let g=add(det,'div','','grid');
+ for(const [h,t,issues] of [['Expected',r.case,[]],['Baseline',r.baseline,r.before],['Candidate',r.candidate,r.after]]){
+ let box=add(g,'div','','box');add(box,'b',h);add(box,'div',t.answer);add(box,'small','Tool · '+t.tool);add(box,'small','Sources · '+(t.sources.join(', ')||'none'));
+ if('error' in t){add(box,'small',pretty(t.latency_ms,' ms')+' · '+pretty(t.cost_usd,'$'));add(box,'small',(t.input_tokens??'—')+' in / '+(t.output_tokens??'—')+' out');if(t.error)add(box,'small',t.error,'bad');add(box,'b',issues.join(', ')||'Passed',issues.length?'bad':'')}
+ }}}
+by('filter').oninput=render;by('status').onchange=render;render();
+</script></body></html>

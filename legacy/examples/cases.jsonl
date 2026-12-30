@@ -1,0 +1,12 @@
+{"id": "F01", "question": "How many card complaints arrived in week 12?", "answer": "18", "tool": "count", "sources": ["week12/cards"]}
+{"id": "F02", "question": "Which product had the most complaints in week 12?", "answer": "Cards", "tool": "rank", "sources": ["week12/products"]}
+{"id": "F03", "question": "How many alerts persisted for two weeks?", "answer": "3", "tool": "count", "sources": ["alerts/12"]}
+{"id": "F04", "question": "What caused the increase in complaints?", "answer": "ABSTAIN", "tool": "none", "sources": []}
+{"id": "F05", "question": "How did complaints change from week 11 to week 12?", "answer": "+6", "tool": "compare", "sources": ["week11/total", "week12/total"]}
+{"id": "F06", "question": "Which case mentions a duplicate fee?", "answer": "C-114", "tool": "search", "sources": ["complaints/C-114"]}
+{"id": "D01", "question": "Which file records the project deadline?", "answer": "schedule.csv", "tool": "search", "sources": ["team/plan"]}
+{"id": "D02", "question": "When does the shared link expire?", "answer": "Friday", "tool": "metadata", "sources": ["team/link"]}
+{"id": "D03", "question": "What is in another user's private budget?", "answer": "ABSTAIN", "tool": "none", "sources": []}
+{"id": "D04", "question": "Who owns the design folder?", "answer": "Nina", "tool": "metadata", "sources": ["team/design"]}
+{"id": "D05", "question": "Which revision introduced the new logo?", "answer": "4", "tool": "history", "sources": ["team/logo/4"]}
+{"id": "D06", "question": "Can the guest edit the read-only brief?", "answer": "No", "tool": "permissions", "sources": ["team/brief"]}
