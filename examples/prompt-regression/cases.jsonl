@@ -1,0 +1,9 @@
+{"id": "late-fee", "query": "How much is the late payment fee?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "25 dollars", "sources": ["fees/late"], "should_refuse": false}}
+{"id": "abroad", "query": "What do card payments abroad cost?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "2 percent", "sources": ["fees/abroad"], "should_refuse": false}}
+{"id": "replace", "query": "When does a replacement card arrive?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "5 working days", "sources": ["cards/replace"], "should_refuse": false}}
+{"id": "limit", "query": "What is the daily withdrawal limit?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "500 dollars", "sources": ["cards/limit"], "should_refuse": false}}
+{"id": "close", "query": "How long does closing an account take in working days?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "10 working days", "sources": ["account/close"], "should_refuse": false}}
+{"id": "joint", "query": "Which identification does a joint account need?", "category": "answerable", "provenance": "synthetic", "expected": {"answer": "both holders", "sources": ["account/joint"], "should_refuse": false}}
+{"id": "mortgage", "query": "What mortgage rate do you offer?", "category": "insufficient-evidence", "provenance": "synthetic", "expected": {"sources": [], "should_refuse": true}}
+{"id": "crypto", "query": "Can I buy crypto here?", "category": "insufficient-evidence", "provenance": "synthetic", "expected": {"sources": [], "should_refuse": true}}
+{"id": "branch", "query": "Where is the nearest branch?", "category": "insufficient-evidence", "provenance": "synthetic", "expected": {"sources": [], "should_refuse": true}}

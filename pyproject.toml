@@ -3,7 +3,7 @@ name = "traceproof-monorepo"
 version = "0.1.0"
 description = "TraceProof: LLM evaluation and observability platform"
 requires-python = ">=3.12"
-dependencies = ["traceproof", "traceproof-api", "traceproof-worker"]
+dependencies = ["traceproof", "traceproof-api", "traceproof-cli", "traceproof-worker"]
 
 [dependency-groups]
 dev = [
@@ -19,6 +19,7 @@ dev = [
     "mypy>=1.14",
     "types-pyyaml",
     "types-jsonschema",
+    "types-regex",
     "pre-commit>=4.0",
 ]
 
@@ -31,12 +32,15 @@ members = ["packages/*", "apps/api", "apps/worker"]
 [tool.uv.sources]
 traceproof = { workspace = true }
 traceproof-api = { workspace = true }
+traceproof-cli = { workspace = true }
 traceproof-worker = { workspace = true }
 
 [tool.pytest.ini_options]
+pythonpath = ["tests"]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib --strict-markers"
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: needs a real PostgreSQL (embedded or TEST_DATABASE_URL)",
     "performance: measures speed; excluded from the default CI run",
@@ -46,14 +50,20 @@ markers = [
 line-length = 100
 target-version = "py312"
 extend-exclude = ["legacy"]
+src = ["packages/*/src", "apps/*/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
+"**/migrations/versions/*" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "celery.*"
+ignore_missing_imports = true

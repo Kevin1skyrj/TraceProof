@@ -21,3 +21,5 @@ test-results/
 !legacy/examples/*.jsonl
 !datasets/**/*.jsonl
 !examples/**/*.jsonl
+.pgdata/
+.pgdata.url

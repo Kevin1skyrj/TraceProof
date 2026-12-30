@@ -1,5 +1,9 @@
 # TraceProof
 
+> **In development.** This repository is being rebuilt as an LLM evaluation and observability
+> platform. See [PROGRESS.md](PROGRESS.md) for what works today. The instructions below are for
+> the original replay tool, which now lives in `legacy/`: run its commands from that folder.
+
 Compare two sets of assistant responses against the same expectations. Start by opening **demo/index.html** in a browser. Select a status or search for a question, then expand a row to see the expected answer, both traces and the failed checks.
 
 ## Run locally

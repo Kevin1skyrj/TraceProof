@@ -32,3 +32,17 @@ and error counts beside it.
 
 The schema relies on JSONB, `ON CONFLICT` and PostgreSQL locking. SQLite would test different
 behaviour. Tests use `TEST_DATABASE_URL` when it is set and an embedded server otherwise.
+
+## D-005: Provider adapters use HTTPX, not vendor SDKs
+
+Four providers share one implementation of timeouts, retries and error types, and tests can
+stub HTTP in one place. **Trade-off.** API changes have to be followed by hand.
+
+## D-006: Quality gates fail closed
+
+A gate whose metric is missing or unknown fails. A misspelled name or an evaluator that never
+ran would otherwise let a regression through.
+
+## D-007: The jobs table is the source of truth, not the broker
+
+Redis carries only job ids. Losing a message delays a job and duplicating one does nothing.
