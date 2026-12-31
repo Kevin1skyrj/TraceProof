@@ -60,6 +60,8 @@ def _issue_tokens(
 
 
 def register(db: Session, settings: Settings, body: s.RegisterIn) -> s.TokensOut:
+    if not settings.allow_registration:
+        raise ApiError(403, "registration_closed", "This server does not accept new accounts")
     user = m.User(
         email=body.email, name=body.name, password_hash=security.hash_password(body.password)
     )
@@ -110,6 +112,18 @@ def refresh(db: Session, settings: Settings, token: str) -> s.TokensOut:
     tokens = _issue_tokens(db, settings, row.user_id, row.family_id)
     db.commit()
     return tokens
+
+
+def logout(db: Session, token: str) -> None:
+    family = select(m.RefreshToken.family_id).where(
+        m.RefreshToken.token_hash == security.hash_secret(token)
+    )
+    db.execute(
+        update(m.RefreshToken)
+        .where(m.RefreshToken.family_id.in_(family), m.RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.commit()
 
 
 def _add_workspace(db: Session, user_id: uuid.UUID, name: str) -> m.Workspace:

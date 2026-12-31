@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -19,9 +20,11 @@ from pydantic import (
 
 
 def clean(value: Any) -> Any:
-    """Replace what PostgreSQL cannot store: NUL characters and lone surrogates."""
+    """Replace what PostgreSQL cannot store: NUL characters, lone surrogates, NaN and infinity."""
     if isinstance(value, str):
         return value.replace("\x00", "\ufffd").encode("utf-8", "replace").decode()
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)  # JSON has no NaN, although Python reads and writes it
     if isinstance(value, dict):
         return {clean(k): clean(v) for k, v in value.items()}
     if isinstance(value, list):

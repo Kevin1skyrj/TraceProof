@@ -1,55 +1,28 @@
 # Progress
 
-Only finished and tested work is marked done.
+All seven phases of [PLAN.md](PLAN.md) are done. This page says how that was checked, and what was not.
 
-| Phase | Status |
+## Checked on 2026-12-31
+
+| Check | Result |
 |---|---|
-| 1. Foundation | Mostly done. Docker services, seed data and the ER diagram are missing |
-| 2. Tracing and SDK | Done for the core path. Runnable SDK examples are part of phase 6 |
-| 3. Evaluation engine | Mostly done. Judge consistency has not been measured on a labelled set |
-| 4. Experiments | In progress. See "Next" |
-| 5. Frontend | Not started |
-| 6. Demo applications | Not started |
-| 7. Production readiness | Not started |
-
-## Done
-
-- Original tool moved to `legacy/` unmodified; its 19 tests pass there.
-- Database: 26 tables, one migration, checked on PostgreSQL 16.2 for upgrade, downgrade and
-  drift.
-- SDK: nested spans, async and thread propagation, sampling, redaction, batching, retries,
-  bounded queue, graceful shutdown.
-- API: accounts, workspaces, projects, API keys, traces, datasets with JSONL import, versioned
-  prompts, experiments, evaluation jobs, run comparison and regression reports.
-- Providers: Anthropic, OpenAI-compatible, Gemini, Ollama and offline adapters.
-- Evaluators: 37, covering deterministic, semantic, judge, RAG and agent metrics.
-- CLI: `evaluate`, `compare`, `ci`, `report` and `datasets check`. `examples/prompt-regression`
-  has a planted regression that makes `traceproof ci` exit with 1.
-- Worker: retries only what failed, resumes after a crash, cancels, reports progress and gives
-  up on jobs that keep killing their worker.
-
-Last full run, 2026-12-31: 221 unit, 65 integration and 19 legacy tests passed; mypy (strict)
-and Ruff were clean.
-
-## Known problems
-
-- An `idempotency_key` longer than 163 characters overflows its database column, because the
-  experiment id is put in front of it. The API accepts up to 200.
-- `evaluation_jobs.experiment_run_id` has no index, so looking up a run's job scans the table.
-
-## Next
-
-1. Fix the two problems above.
-2. Remaining phase 4 API: analytics, sessions, feedback, members, provider limits, prices.
-3. CLI `datasets import` and `experiments run`.
-4. A test of the worker through Celery and a broker, and CI for the new test suites.
-5. Phase 5, the dashboard.
+| Unit tests | 275 passed |
+| Integration tests, with PostgreSQL and a real Celery worker | 96 passed |
+| Coverage of the backend, lines and branches | 95% |
+| Tests of the original tool in `legacy/` | 19 passed |
+| Frontend tests | 60 passed |
+| Browser tests against a running stack | 9 passed |
+| Ruff, mypy (strict), ESLint, TypeScript, Prettier | clean |
+| Benchmark of 100 synthetic cases, offline | 86 pass; all gates pass |
+| Planted prompt regression | `traceproof ci` exits with 1 |
+| Docker Compose from nothing, with demo data | All services healthy, all runs completed |
+| Redis stopped, worker killed | No job or result lost ([details](docs/benchmarks/results.md#failure-tests)) |
+| Independent security review | Findings fixed or [listed](docs/security.md#known-limits) |
 
 ## Not verified
 
-- **Docker.** No Compose file exists yet. PostgreSQL tests run on an embedded server.
-- **Redis and Celery.** Job execution is tested by calling it directly. Provider limits are
-  tested on a simulated Redis. No job has gone through a real broker.
-- **Hosted models.** No provider API has been called; adapters are tested on stubbed HTTP.
-- **CI.** The GitHub workflow runs only the legacy tests.
-- **Coverage and speed.** Neither has been measured.
+- **Hosted models.** No provider API was called. The adapters are tested on stubbed replies.
+- **GitHub Actions.** The workflows have not run yet. Most of their commands were run by hand on Windows.
+- **A public server.** Nothing was deployed outside one machine.
+- **Large data and several servers.** The largest test had 22,280 spans and one API process.
+- **Judges.** Only the offline stand-in was calibrated, and it agrees with the labels 62% of the time.

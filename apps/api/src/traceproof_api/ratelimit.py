@@ -13,6 +13,8 @@ from traceproof_observability.metrics import RATE_LIMITER_ERRORS
 
 log = structlog.get_logger()
 WINDOW_SECONDS = 60
+# After a failure, requests go without Redis for this long instead of each waiting for it.
+RETRY_REDIS_AFTER = 30.0
 
 
 class RateLimiter:
@@ -22,6 +24,7 @@ class RateLimiter:
         self._redis = client
         self._lock = threading.Lock()
         self._window = 0
+        self._redis_from = 0.0
         self._counts: dict[str, int] = {}
 
     def retry_after(self, key: str, limit: int) -> int | None:
@@ -33,7 +36,7 @@ class RateLimiter:
         return max(1, int((window + 1) * WINDOW_SECONDS - now))
 
     def _count(self, key: str, window: int) -> int:
-        if self._redis is not None:
+        if self._redis is not None and time.monotonic() >= self._redis_from:
             try:
                 name = f"ratelimit:{key}:{window}"
                 pipe = self._redis.pipeline()
@@ -41,6 +44,7 @@ class RateLimiter:
                 pipe.expire(name, WINDOW_SECONDS * 2)
                 return cast(int, pipe.execute()[0])
             except redis.RedisError as exc:
+                self._redis_from = time.monotonic() + RETRY_REDIS_AFTER
                 RATE_LIMITER_ERRORS.inc()
                 log.warning("rate_limiter_fallback", error=type(exc).__name__)
         with self._lock:

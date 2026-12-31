@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import socket
+import subprocess
 import time
 from typing import Any
 
@@ -17,6 +20,7 @@ from traceproof_core.evaluation import (
     RetrievedDocument,
     ToolCall,
 )
+from traceproof_evaluators import schema_check
 from traceproof_evaluators.registry import available, create
 
 
@@ -92,11 +96,59 @@ def test_regex() -> None:
         create("regex_match", {"pattern": "("})
 
 
-def test_runaway_regex_is_stopped() -> None:
+def within(seconds: float, *arguments: Any, **options: Any) -> EvaluationResult:
     started = time.perf_counter()
-    result = run("regex_match", "a" * 5_000 + "!", config={"pattern": r"^(a|aa|a?b?)+$"})
-    assert time.perf_counter() - started < 5
-    assert result.outcome in (Outcome.ERROR, Outcome.FAILED)
+    result = run(*arguments, **options)
+    assert time.perf_counter() - started < seconds
+    return result
+
+
+@pytest.mark.parametrize("pattern", [r"^(a|aa|a?b?)+$", "(?:" * 40 + "a" + ")+" * 40 + "$"])
+def test_no_pattern_can_block_the_process(pattern) -> None:
+    result = within(2, "regex_match", "a" * 50_000 + "!", config={"pattern": pattern})
+    assert result.outcome is Outcome.FAILED
+
+
+def test_unsupported_patterns_are_refused_when_configured() -> None:
+    with pytest.raises(ValidationError, match="invalid pattern"):
+        create("regex_match", {"pattern": "a(?=b)"})
+
+
+def test_hostile_schemas_are_stopped_and_the_next_check_works(monkeypatch) -> None:
+    monkeypatch.setattr(schema_check, "LIMIT_SECONDS", 0.5)
+    monkeypatch.setattr(schema_check.check, "__defaults__", (0.5,))
+    levels = {
+        f"l{i}": {"allOf": [{"$ref": f"#/$defs/l{i + 1}"}, {"$ref": f"#/$defs/l{i + 1}"}]}
+        for i in range(40)
+    }
+    for schema, output in (
+        ({"pattern": "^(a+)+$"}, json.dumps("a" * 60 + "!")),
+        ({"$ref": "#/$defs/l0", "$defs": levels | {"l40": {"type": "integer"}}}, "1"),
+    ):
+        result = within(10, "json_schema", output, json_schema=schema)
+        assert (result.outcome, result.error) == (Outcome.ERROR, "SchemaTimeout")
+        assert run("json_schema", "1", json_schema={"type": "integer"}).score == 1
+
+
+def test_provider_keys_do_not_reach_the_schema_process(monkeypatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    started = []
+    popen = subprocess.Popen
+    monkeypatch.setattr(
+        schema_check.subprocess, "Popen", lambda *a, **k: started.append(k["env"]) or popen(*a, **k)
+    )
+    monkeypatch.setattr(schema_check, "_idle", [])
+    assert run("json_schema", "1", json_schema={"type": "integer"}).score == 1
+    assert "ANTHROPIC_API_KEY" not in started[0]
+
+
+def test_long_inputs_cannot_cause_quadratic_work() -> None:
+    fenced = "```json" + "\n" * 200_000
+    assert within(1, "json_valid", fenced, config={"allow_code_fence": True}).score == 0
+    with pytest.raises(ValidationError):
+        Observation(output="", tool_calls=[call("a")] * 1_001)
+    with pytest.raises(ValidationError):
+        Expectation(tool_calls=[call("a")] * 1_001)
 
 
 @pytest.mark.parametrize(
@@ -124,13 +176,13 @@ def test_json_schema() -> None:
     assert run("json_schema", "{}", json_schema={"type": 5}).outcome is Outcome.ERROR
 
 
-def test_json_schema_never_fetches_remote_references(monkeypatch) -> None:
-    def refuse(*_: Any, **__: Any) -> None:
-        pytest.fail("a schema triggered a network request")
-
-    monkeypatch.setattr("urllib.request.urlopen", refuse)
-    schema = {"$ref": "http://169.254.169.254/latest/meta-data"}
-    assert run("json_schema", "{}", json_schema=schema).outcome is Outcome.ERROR
+def test_json_schema_never_fetches_remote_references() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(0.2)
+        schema = {"$ref": f"http://127.0.0.1:{server.getsockname()[1]}/schema.json"}
+        assert run("json_schema", "{}", json_schema=schema).outcome is Outcome.ERROR
+        with pytest.raises(TimeoutError):
+            server.accept()
 
 
 def test_required_fields() -> None:

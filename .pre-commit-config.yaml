@@ -1,0 +1,41 @@
+# uv run pre-commit install
+# The hooks use the versions in uv.lock and package-lock.json, the same ones as CI.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+        exclude: ^legacy/
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --force-exclude --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types: [python]
+      - id: openapi
+        name: OpenAPI schema is up to date
+        entry: uv run python scripts/export_openapi.py --check apps/web/openapi.json
+        language: system
+        files: ^(apps/api|packages/core)/.*\.py$
+        pass_filenames: false
+      - id: prettier
+        name: prettier
+        entry: npm --prefix apps/web run format:check
+        language: system
+        files: ^apps/web/
+        pass_filenames: false

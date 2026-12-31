@@ -1,0 +1,13 @@
+.git
+.venv
+**/__pycache__
+**/node_modules
+**/.next
+.*_cache
+.pgdata*
+.env
+.env.*
+legacy
+docs
+tests
+apps/web

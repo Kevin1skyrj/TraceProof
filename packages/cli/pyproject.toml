@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Command line interface for TraceProof."
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = ["traceproof-core", "traceproof-evaluators", "traceproof-providers"]
+dependencies = ["traceproof-core", "traceproof-evaluators", "traceproof-providers", "httpx>=0.27"]
 
 [project.scripts]
 traceproof = "traceproof_cli.main:main"

@@ -33,6 +33,10 @@ class JobStatus(StrEnum):
         return self not in (JobStatus.QUEUED, JobStatus.RUNNING)
 
 
+# Some metrics compare every item with every other, so lists need an end.
+MAX_ITEMS = 1_000
+
+
 class ToolCall(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -56,8 +60,8 @@ class Expectation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer: str | None = None
-    sources: list[str] | None = None
-    tool_calls: list[ToolCall] | None = None
+    sources: list[str] | None = Field(default=None, max_length=MAX_ITEMS)
+    tool_calls: list[ToolCall] | None = Field(default=None, max_length=MAX_ITEMS)
     should_refuse: bool | None = None
     json_schema: dict[str, Any] | None = None
 
@@ -68,10 +72,10 @@ class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     output: str
-    citations: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list, max_length=MAX_ITEMS)
     # None means retrieval was not recorded; [] means it ran and returned nothing.
-    retrieved: list[RetrievedDocument] | None = None
-    tool_calls: list[ToolCall] = Field(default_factory=list)
+    retrieved: list[RetrievedDocument] | None = Field(default=None, max_length=MAX_ITEMS)
+    tool_calls: list[ToolCall] = Field(default_factory=list, max_length=MAX_ITEMS)
     refused: bool | None = None
     error: str | None = None
 

@@ -1,0 +1,147 @@
+{
+  "environment": {
+    "date": "2026-12-31",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+    "cores": 8,
+    "threads": 16,
+    "memory_gb": 15.3,
+    "cpu_load_before_percent": 6.7,
+    "python": "3.12.16",
+    "postgresql": "16.2"
+  },
+  "results": {
+    "sdk": {
+      "trace with 3 spans, enabled": {
+        "us_per_trace": 66.17
+      },
+      "trace with 3 spans, sampled out": {
+        "us_per_trace": 13.87
+      }
+    },
+    "retrieval": {
+      "hybrid search, query vectors cached": {
+        "us_per_query": 487.7,
+        "chunks": 20.0
+      },
+      "hybrid search, not cached": {
+        "us_per_query": 601.4,
+        "chunks": 20.0
+      }
+    },
+    "memory": {
+      "API process at rest": {
+        "mb": 129.8
+      },
+      "API process after ingestion": {
+        "mb": 145.5
+      }
+    },
+    "ingestion": {
+      "one trace per request": {
+        "traces_per_s": 144.9,
+        "spans_per_s": 489.8,
+        "p50_ms": 53.63,
+        "p95_ms": 64.1,
+        "p99_ms": 109.0
+      },
+      "50 traces per request": {
+        "traces_per_s": 597.9,
+        "spans_per_s": 2021.0,
+        "p50_ms": 660.1,
+        "p95_ms": 807.8,
+        "p99_ms": 840.8
+      }
+    },
+    "database": {
+      "newest 50 traces": {
+        "p50_ms": 1.013,
+        "p95_ms": 1.377,
+        "p99_ms": 1.644
+      },
+      "spans of one trace": {
+        "p50_ms": 0.4274,
+        "p95_ms": 0.6052,
+        "p99_ms": 0.7922
+      },
+      "P95 latency over 7 days": {
+        "p50_ms": 1.209,
+        "p95_ms": 1.762,
+        "p99_ms": 2.371
+      },
+      "rows in traces": {
+        "rows": 4623.0
+      },
+      "rows in spans": {
+        "rows": 15450.0
+      }
+    },
+    "api": {
+      "list 50 traces": {
+        "p50_ms": 10.42,
+        "p95_ms": 12.95,
+        "p99_ms": 13.49
+      },
+      "search traces by name": {
+        "p50_ms": 12.56,
+        "p95_ms": 15.2,
+        "p99_ms": 16.2
+      },
+      "one trace with spans": {
+        "p50_ms": 5.277,
+        "p95_ms": 7.207,
+        "p99_ms": 7.83
+      },
+      "overview figures, 7 days": {
+        "p50_ms": 24.4,
+        "p95_ms": 30.08,
+        "p99_ms": 33.36
+      },
+      "latency page, 7 days": {
+        "p50_ms": 29.79,
+        "p95_ms": 34.21,
+        "p99_ms": 35.3
+      },
+      "list 50 traces, 8 clients": {
+        "requests_per_s": 152.9,
+        "p50_ms": 47.37,
+        "p95_ms": 63.33,
+        "p99_ms": 148.4
+      }
+    },
+    "evaluation": {
+      "12 rule-based evaluators, in memory": {
+        "cases_per_s": 3883.0
+      },
+      "worker job, 100 recorded outputs, 1 at once": {
+        "seconds": 0.9225,
+        "cases_per_s": 108.4
+      },
+      "worker job, 100 recorded outputs, 8 at once": {
+        "seconds": 0.753,
+        "cases_per_s": 132.8
+      },
+      "worker job, 24 model calls of 200 ms (simulated), 1 at once": {
+        "seconds": 5.077
+      },
+      "worker job, 24 model calls of 200 ms (simulated), 4 at once": {
+        "seconds": 1.32
+      },
+      "worker job, 24 model calls of 200 ms (simulated), 8 at once": {
+        "seconds": 0.69
+      }
+    },
+    "prompts": {
+      "support prompt v1": {
+        "cases": 26.0,
+        "passed": 22.0,
+        "mean_refusal_score": 0.8462
+      },
+      "support prompt v2, planted regression": {
+        "cases": 26.0,
+        "passed": 19.0,
+        "mean_refusal_score": 0.7692
+      }
+    }
+  }
+}

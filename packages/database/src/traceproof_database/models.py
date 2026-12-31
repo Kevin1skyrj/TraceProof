@@ -37,7 +37,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from traceproof_core.evaluation import JobStatus, Outcome
 
 JSONObject = dict[str, Any]
-Money = Numeric(18, 10)
+Money = Numeric(28, 10)
 
 
 def _one_of(column: str, values: list[str]) -> str:
@@ -328,7 +328,10 @@ class Span(ProjectOwned, Base):
 
 
 class UsageMetric(ProjectOwned, Base):
-    """Hourly rollup. ``*_unknown`` counts requests whose usage was not reported."""
+    """Hourly totals of model calls whose traces have been deleted by retention.
+
+    ``*_unknown`` counts calls whose usage was not reported.
+    """
 
     __tablename__ = "usage_metrics"
     __table_args__ = (UniqueConstraint("project_id", "bucket", "provider", "model"),)
@@ -400,6 +403,8 @@ class DatasetExample(ProjectOwned, Base):
 
 
 class EvaluatorDefinition(ProjectOwned, Base):
+    """An evaluator version that a project has used, with the settings of its first use."""
+
     __tablename__ = "evaluator_definitions"
     __table_args__ = (UniqueConstraint("project_id", "name", "version"),)
 
@@ -443,6 +448,7 @@ class EvaluationJob(ProjectOwned, Base):
     __tablename__ = "evaluation_jobs"
     __table_args__ = (
         UniqueConstraint("project_id", "idempotency_key"),
+        UniqueConstraint("experiment_run_id"),
         UniqueConstraint("project_id", "id"),
         _same_project("experiment_run_id", "experiment_runs"),
         CheckConstraint(_one_of("status", [s.value for s in JobStatus]), name="status"),

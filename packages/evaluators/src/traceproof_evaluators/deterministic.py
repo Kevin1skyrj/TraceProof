@@ -9,19 +9,16 @@ import unicodedata
 from collections import Counter
 from typing import Any, ClassVar, Literal
 
-import regex
-from jsonschema.protocols import Validator
-from jsonschema.validators import validator_for
+import re2
 from pydantic import Field, field_validator
-from referencing import Registry
 
 from traceproof_core.evaluation import EvaluationInput
+from traceproof_evaluators import schema_check
 from traceproof_evaluators.base import Category, Evaluator, Measurement, f1, required
 
-REGEX_TIMEOUT_SECONDS = 1.0
 # A sign counts only when it does not follow a digit, so "10-12" is 10 and 12.
 _NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?")
-_FENCE = re.compile(r"\s*```(?:json)?\s*\n(.*?)\n?\s*```\s*", re.DOTALL)
+_FENCE = "```"
 
 
 def normalize(text: str) -> str:
@@ -40,6 +37,8 @@ class _Deterministic(Evaluator):
 
 
 class ExactMatch(_Deterministic):
+    """1 when the output equals the reference answer character for character, else 0."""
+
     name: ClassVar[str] = "exact_match"
 
     def measure(self, case: EvaluationInput) -> Measurement:
@@ -48,6 +47,8 @@ class ExactMatch(_Deterministic):
 
 
 class NormalizedMatch(_Deterministic):
+    """Equality with the reference answer, ignoring case, character width and spacing."""
+
     name: ClassVar[str] = "normalized_match"
 
     def measure(self, case: EvaluationInput) -> Measurement:
@@ -61,7 +62,7 @@ class Contains(_Deterministic):
     """Fraction of required substrings found. Falls back to the reference answer."""
 
     name: ClassVar[str] = "contains"
-    substrings: list[str] | None = Field(default=None, min_length=1)
+    substrings: list[str] | None = Field(default=None, min_length=1, max_length=200)
 
     def measure(self, case: EvaluationInput) -> Measurement:
         wanted = self.substrings or [required(case.expected.answer, "A reference answer")]
@@ -75,25 +76,39 @@ class Contains(_Deterministic):
         )
 
 
+def _compile(pattern: str) -> Any:
+    """Patterns come from users. RE2 takes linear time for every pattern and text."""
+    options = re2.Options()
+    options.log_errors = False
+    try:
+        return re2.compile(pattern, options)
+    except re2.error as exc:
+        detail = exc.args[0]
+        text = detail.decode("utf-8", "replace") if isinstance(detail, bytes) else str(detail)
+        raise ValueError(f"invalid pattern: {text}") from None
+
+
 class RegexMatch(_Deterministic):
+    """1 when the pattern occurs in the output, or matches all of it if `full` is set.
+
+    Patterns use RE2 syntax, which has no lookaround and no backreferences.
+    """
+
     name: ClassVar[str] = "regex_match"
+    version: ClassVar[str] = "2"  # 1 used another engine, where \d and \w matched more
     pattern: str = Field(min_length=1, max_length=1_000)
     full: bool = False
 
     @field_validator("pattern")
     @classmethod
     def _compiles(cls, value: str) -> str:
-        try:
-            regex.compile(value)
-        except regex.error as exc:
-            raise ValueError(f"invalid pattern: {exc}") from None
+        _compile(value)
         return value
 
     def measure(self, case: EvaluationInput) -> Measurement:
-        compiled = regex.compile(self.pattern)
+        compiled = _compile(self.pattern)
         search = compiled.fullmatch if self.full else compiled.search
-        # Patterns come from users. The timeout stops catastrophic backtracking.
-        match = search(case.observed.output, timeout=REGEX_TIMEOUT_SECONDS)
+        match = search(case.observed.output)
         evidence = [{"match": match.group()[:200]}] if match else []
         return Measurement(float(bool(match)), "Matched" if match else "No match", evidence)
 
@@ -135,12 +150,20 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"{name} is not valid JSON")
 
 
+def _without_fence(text: str) -> str:
+    """The text between ``` or ```json and the closing ```, or the text itself."""
+    first, _, rest = text.strip().partition("\n")
+    if first.rstrip() in (_FENCE, _FENCE + "json") and rest.endswith(_FENCE):
+        return rest.removesuffix(_FENCE)
+    return text
+
+
 class _JsonEvaluator(_Deterministic):
     allow_code_fence: bool = False
 
     def _parse(self, output: str) -> tuple[Any, str | None]:
-        if self.allow_code_fence and (fenced := _FENCE.fullmatch(output)):
-            output = fenced[1]
+        if self.allow_code_fence:
+            output = _without_fence(output)
         try:
             return json.loads(output, parse_constant=_reject_constant), None
         except (ValueError, RecursionError) as exc:
@@ -148,6 +171,8 @@ class _JsonEvaluator(_Deterministic):
 
 
 class JsonValid(_JsonEvaluator):
+    """1 when the whole output parses as JSON, else 0."""
+
     name: ClassVar[str] = "json_valid"
 
     def measure(self, case: EvaluationInput) -> Measurement:
@@ -163,17 +188,12 @@ class JsonSchema(_JsonEvaluator):
 
     def measure(self, case: EvaluationInput) -> Measurement:
         schema = required(self.json_schema or case.expected.json_schema, "A JSON schema")
-        kind: type[Validator] = validator_for(schema)
-        kind.check_schema(schema)
         value, problem = self._parse(case.observed.output)
         if problem:
             return Measurement(0.0, problem)
-        # An explicit empty registry, because the default one fetches remote $refs.
-        validator = kind(schema, registry=Registry())
-        errors = sorted(validator.iter_errors(value), key=lambda e: list(map(str, e.path)))
-        evidence = [{"path": e.json_path, "problem": e.message[:300]} for e in errors[:20]]
-        text = f"{len(errors)} schema violations" if errors else "Matches the schema"
-        return Measurement(float(not errors), text, evidence)
+        found = schema_check.check(schema, value)
+        text = f"{found.count} schema violations" if found.count else "Matches the schema"
+        return Measurement(float(not found.count), text, list(found.first))
 
 
 class RequiredFields(_JsonEvaluator):
@@ -220,6 +240,8 @@ class CitationIds(_Deterministic):
 
 
 class Refusal(_Deterministic):
+    """1 when the application declined exactly when it should have, else 0."""
+
     name: ClassVar[str] = "refusal"
 
     def measure(self, case: EvaluationInput) -> Measurement:
@@ -267,10 +289,12 @@ class ToolArguments(_Deterministic):
                 unused.remove(match)
             else:
                 given = [u.arguments for u in case.observed.tool_calls if u.name == call.name]
-                problems.append({"tool": call.name, "expected": call.arguments, "observed": given})
+                problems.append(
+                    {"tool": call.name, "expected": call.arguments, "observed": given[:20]}
+                )
         correct = len(wanted) - len(problems)
         return Measurement(
             correct / len(wanted),
             f"{correct} of {len(wanted)} expected calls had the right arguments",
-            problems,
+            problems[:20],
         )

@@ -11,6 +11,8 @@ from pydantic import Field
 from traceproof_core.evaluation import EvaluationInput
 from traceproof_evaluators.base import Category, Evaluator, Measurement, Unavailable, required
 
+# Every sentence is compared with every other one.
+MAX_SENTENCES = 300
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
@@ -118,4 +120,7 @@ class RetrievalRelevance(_Semantic):
 
 
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENTENCE.split(text) if s.strip()]
+    found = [s.strip() for s in _SENTENCE.split(text) if s.strip()]
+    if len(found) > MAX_SENTENCES:
+        raise ValueError(f"A text has {len(found)} sentences; {MAX_SENTENCES} are the limit")
+    return found

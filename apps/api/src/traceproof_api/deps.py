@@ -51,9 +51,24 @@ def _limit(request: Request, key: str, limit: int) -> None:
         raise ApiError(429, "rate_limited", "Too many requests", headers={"Retry-After": str(wait)})
 
 
+def _host(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 def limit_auth_attempts(request: Request, settings: Config) -> None:
-    host = request.client.host if request.client else "unknown"
-    _limit(request, f"auth:{host}", settings.auth_rate_limit_per_minute)
+    """For passwords and new accounts. Behind a proxy, all its users share this limit unless
+    uvicorn is told to trust the proxy's X-Forwarded-For (--forwarded-allow-ips)."""
+    _limit(request, f"auth:{_host(request)}", settings.auth_rate_limit_per_minute)
+
+
+def limit_account_attempts(request: Request, settings: Settings, email: str) -> None:
+    """Holds whatever address the guesses come from."""
+    _limit(request, f"account:{hash_secret(email)}", settings.auth_rate_limit_per_minute)
+
+
+def limit_sessions(request: Request, settings: Config) -> None:
+    """Refresh tokens cannot be guessed, so the ordinary limit is enough."""
+    _limit(request, f"session:{_host(request)}", settings.rate_limit_per_minute)
 
 
 def get_principal(

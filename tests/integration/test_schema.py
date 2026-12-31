@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic import command
-from sqlalchemy import Engine, delete, func, inspect, select
+from sqlalchemy import Engine, create_engine, delete, func, inspect, select, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from traceproof_database import migrate as migrations
 from traceproof_database import models as m
 from traceproof_database.migrate import alembic_config
 
@@ -93,6 +96,37 @@ def tenant(db: Session) -> Tenant:
 
 def test_models_match_migrations(engine: Engine, database_url: str) -> None:
     command.check(alembic_config(database_url))
+
+
+def test_migrations_can_be_undone_and_repeated(server_url: str, monkeypatch) -> None:
+    """Runs the command operators use, on a database of its own."""
+    name = f"traceproof_migrate_{uuid.uuid4().hex}"
+    admin = create_engine(server_url, isolation_level="AUTOCOMMIT")
+    url = make_url(server_url).set(database=name).render_as_string(hide_password=False)
+    monkeypatch.setenv("DATABASE_URL", url)
+
+    def migrate(*arguments: str) -> set[str]:
+        monkeypatch.setattr("sys.argv", ["migrate", *arguments])
+        migrations.main()
+        engine = create_engine(url)
+        tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
+        engine.dispose()
+        return tables
+
+    with admin.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{name}"'))
+    try:
+        created = migrate("upgrade")
+        assert "traces" in created
+        with pytest.raises(SystemExit):
+            migrate("downgrade")  # never without a target
+        assert migrate("downgrade", "base") == set()
+        assert migrate("upgrade") == created
+        migrate("check")
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+        admin.dispose()
 
 
 def test_every_foreign_key_to_a_project_row_carries_project_id(engine: Engine) -> None:

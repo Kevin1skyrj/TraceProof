@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     max_body_bytes: int = Field(default=10_000_000, gt=0)
     rate_limit_per_minute: int = Field(default=600, gt=0)
     auth_rate_limit_per_minute: int = Field(default=20, gt=0)
+    # When false, nobody can create an account. Existing users are not affected.
+    allow_registration: bool = True
     log_level: str = "INFO"
     db_pool_size: int = Field(default=10, gt=0)
 

@@ -47,7 +47,7 @@ def _build(name: str, env: Mapping[str, str]) -> object:
             )
         return OpenAICompatibleProvider(key("OPENAI_API_KEY"))
     if name == "ollama":
-        return OllamaProvider(env.get("OLLAMA_BASE_URL", "http://localhost:11434"))
+        return OllamaProvider(env.get("OLLAMA_BASE_URL") or "http://localhost:11434")
     raise ValueError(f"Unknown provider {name!r}")
 
 

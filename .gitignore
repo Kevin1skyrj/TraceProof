@@ -1,8 +1,8 @@
 __pycache__/
 *.py[cod]
 *.sqlite*
-report/
-evaluation/
+legacy/report/
+legacy/evaluation/
 .env
 .env.*
 !.env.example
@@ -21,5 +21,7 @@ test-results/
 !legacy/examples/*.jsonl
 !datasets/**/*.jsonl
 !examples/**/*.jsonl
-.pgdata/
+.pgdata*/
 .pgdata.url
+/reports/
+*.tsbuildinfo

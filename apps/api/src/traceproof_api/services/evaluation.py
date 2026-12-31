@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,12 +22,14 @@ from traceproof_core.evaluation import JobStatus
 from traceproof_core.experiments import ExperimentConfig
 from traceproof_core.gates import EvaluationConfig, check_gates
 from traceproof_core.prompts import PromptError, render, variables
+from traceproof_core.reports import to_html, to_json, to_junit, to_markdown
 from traceproof_core.runs import Change, EvaluatorSpec, IncompatibleRuns, compare
 from traceproof_database import models as m
 from traceproof_database.evaluation_store import (
     examples_of,
     insert_examples,
     load_run,
+    output_values,
     save_output,
     to_example,
 )
@@ -49,8 +55,18 @@ def _add_named(db: Session, row: m.Dataset | m.PromptTemplate, what: str) -> Non
 
 
 def versions_of(db: Session, dataset_id: uuid.UUID) -> list[m.DatasetVersion]:
-    query = select(m.DatasetVersion).where(m.DatasetVersion.dataset_id == dataset_id)
-    return list(db.scalars(query.order_by(m.DatasetVersion.version.desc())))
+    return versions_by_dataset(db, [dataset_id])[dataset_id]
+
+
+def versions_by_dataset(
+    db: Session, dataset_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[m.DatasetVersion]]:
+    """Newest first, in one query for a whole page of datasets."""
+    found: dict[uuid.UUID, list[m.DatasetVersion]] = {key: [] for key in dataset_ids}
+    query = select(m.DatasetVersion).where(m.DatasetVersion.dataset_id.in_(dataset_ids))
+    for row in db.scalars(query.order_by(m.DatasetVersion.version.desc())):
+        found[row.dataset_id].append(row)
+    return found
 
 
 def create_dataset(
@@ -101,13 +117,16 @@ def dataset_page(
     chosen = versions.get(version if version is not None else max(versions))
     if chosen is None:
         raise not_found("Dataset version")
+    return examples_page(db, chosen, limit, offset), chosen.example_count
+
+
+def examples_page(db: Session, version: m.DatasetVersion, limit: int, offset: int) -> list[Example]:
     query = (
         select(m.DatasetExample)
-        .where(m.DatasetExample.dataset_version_id == chosen.id)
+        .where(m.DatasetExample.dataset_version_id == version.id)
         .order_by(m.DatasetExample.external_id)
     )
-    rows = db.scalars(query.limit(limit).offset(offset))
-    return [to_example(row) for row in rows], chosen.example_count
+    return [to_example(row) for row in db.scalars(query.limit(limit).offset(offset))]
 
 
 # --- Prompts -----------------------------------------------------------------------------
@@ -116,6 +135,19 @@ def dataset_page(
 def prompt_versions(db: Session, template_id: uuid.UUID) -> list[m.PromptVersion]:
     query = select(m.PromptVersion).where(m.PromptVersion.template_id == template_id)
     return list(db.scalars(query.order_by(m.PromptVersion.version.desc())))
+
+
+def latest_prompt_versions(
+    db: Session, template_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, m.PromptVersion]:
+    version = m.PromptVersion
+    query = (
+        select(version)
+        .ext(distinct_on(version.template_id))
+        .where(version.template_id.in_(template_ids))
+        .order_by(version.template_id, version.version.desc())
+    )
+    return {row.template_id: row for row in db.scalars(query)}
 
 
 def _new_prompt_version(
@@ -228,6 +260,24 @@ def create_experiment(db: Session, project: m.Project, body: s.ExperimentIn) -> 
         config_hash=digest([frozen, version.content_hash, prompt_hash]),
     )
     db.add(experiment)
+    kinds = available()
+    db.execute(
+        pg_insert(m.EvaluatorDefinition)
+        .values(
+            [
+                {
+                    "id": uuid.uuid4(),
+                    "project_id": project.id,
+                    "name": spec.name,
+                    "version": spec.version,
+                    "category": kinds[spec.name].category,
+                    "config": spec.config,
+                }
+                for spec in sorted(config.evaluators, key=lambda e: e.name)
+            ]
+        )
+        .on_conflict_do_nothing(index_elements=["project_id", "name", "version"])
+    )
     db.commit()
     return experiment
 
@@ -274,6 +324,45 @@ def start_run(db: Session, experiment: m.Experiment, body: s.RunIn) -> tuple[m.E
     return job, True
 
 
+def latest_runs(db: Session, experiment_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, s.RunOut]:
+    rows = db.execute(
+        select(m.ExperimentRun, m.EvaluationJob)
+        .ext(distinct_on(m.ExperimentRun.experiment_id))
+        .join(m.EvaluationJob, m.EvaluationJob.experiment_run_id == m.ExperimentRun.id)
+        .where(m.ExperimentRun.experiment_id.in_(experiment_ids))
+        .order_by(m.ExperimentRun.experiment_id, m.ExperimentRun.run_number.desc())
+    )
+    return {run.experiment_id: _run_out(run, job) for run, job in rows}
+
+
+def _run_out(run: m.ExperimentRun, job: m.EvaluationJob) -> s.RunOut:
+    return s.RunOut(
+        id=run.id,
+        run_number=run.run_number,
+        created_at=run.created_at,
+        job=s.JobOut.model_validate(job),
+    )
+
+
+def experiment_detail(db: Session, experiment: m.Experiment) -> s.ExperimentDetail:
+    version = db.get_one(m.DatasetVersion, experiment.dataset_version_id)
+    prompt = (
+        db.get_one(m.PromptVersion, experiment.prompt_version_id)
+        if experiment.prompt_version_id
+        else None
+    )
+    return s.ExperimentDetail(
+        **s.ExperimentOut.model_validate(experiment).model_dump(),
+        dataset_id=version.dataset_id,
+        dataset_name=db.get_one(m.Dataset, version.dataset_id).name,
+        dataset_version=version.version,
+        prompt_id=prompt and prompt.template_id,
+        prompt_name=prompt and db.get_one(m.PromptTemplate, prompt.template_id).name,
+        prompt_version=prompt and prompt.version,
+        runs=runs_of(db, experiment),
+    )
+
+
 def runs_of(db: Session, experiment: m.Experiment) -> list[s.RunOut]:
     rows = db.execute(
         select(m.ExperimentRun, m.EvaluationJob)
@@ -281,15 +370,7 @@ def runs_of(db: Session, experiment: m.Experiment) -> list[s.RunOut]:
         .where(m.ExperimentRun.experiment_id == experiment.id)
         .order_by(m.ExperimentRun.run_number.desc())
     )
-    return [
-        s.RunOut(
-            id=run.id,
-            run_number=run.run_number,
-            created_at=run.created_at,
-            job=s.JobOut.model_validate(job),
-        )
-        for run, job in rows
-    ]
+    return [_run_out(run, job) for run, job in rows]
 
 
 def cancel_job(db: Session, job: m.EvaluationJob) -> m.EvaluationJob:
@@ -320,15 +401,69 @@ def results_page(
         .limit(limit)
         .offset(offset)
     )
+    return [_result_out(row, external_id) for row, external_id in rows], total
+
+
+def _result_out(row: m.EvaluationResultRow, external_id: str) -> s.ResultOut:
     fields = set(s.ResultOut.model_fields) - {"example_id"}
-    return [
-        s.ResultOut(example_id=external_id, **{f: getattr(row, f) for f in fields})
-        for row, external_id in rows
-    ], total
+    return s.ResultOut(example_id=external_id, **{f: getattr(row, f) for f in fields})
+
+
+def cases_page(
+    db: Session, job: m.EvaluationJob, outcome: str | None, limit: int, offset: int
+) -> tuple[list[s.CaseOut], int]:
+    """Cases by example id. With an outcome, those where any evaluator had it."""
+    result, output, example = m.EvaluationResultRow, m.RunOutput, m.DatasetExample
+    where = [output.experiment_run_id == job.experiment_run_id]
+    if outcome:
+        where.append(
+            exists().where(
+                result.experiment_run_id == output.experiment_run_id,
+                result.example_id == output.example_id,
+                result.outcome == outcome,
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(output).where(*where)) or 0
+    page = db.execute(
+        select(output, example)
+        .join(example, example.id == output.example_id)
+        .where(*where)
+        .order_by(example.external_id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    found: dict[uuid.UUID, list[m.EvaluationResultRow]] = defaultdict(list)
+    for row in db.scalars(
+        select(result)
+        .where(
+            result.experiment_run_id == job.experiment_run_id,
+            result.example_id.in_([o.example_id for o, _ in page]),
+        )
+        .order_by(result.evaluator)
+    ):
+        found[row.example_id].append(row)
+    shown = set(s.CaseOut.model_fields) - {"example_id", "query", "category", "results"}
+    cases = []
+    for saved, source in page:
+        values = output_values(saved)
+        cases.append(
+            s.CaseOut(
+                example_id=source.external_id,
+                query=source.input["query"],
+                category=source.category,
+                results=[_result_out(r, source.external_id) for r in found[source.id]],
+                **{name: values[name] for name in shown},
+            )
+        )
+    return cases, total
 
 
 def compare_runs(
-    db: Session, baseline: m.ExperimentRun, candidate: m.ExperimentRun, thresholds: dict[str, float]
+    db: Session,
+    baseline: m.ExperimentRun,
+    candidate: m.ExperimentRun,
+    thresholds: dict[str, float],
+    save: bool = True,
 ) -> s.CompareOut:
     try:
         limits = EvaluationConfig(dataset="-", thresholds=thresholds).thresholds
@@ -362,10 +497,11 @@ def compare_runs(
             "candidate": comparison.candidate_summary.model_dump(),
         },
     )
-    db.add(report)
-    db.commit()
+    if save:
+        db.add(report)
+        db.commit()
     return s.CompareOut(
-        report_id=report.id,
+        report_id=report.id if save else None,
         passed=report.passed,
         counts=counts,
         lost_measurements=comparison.lost_measurements,
@@ -374,7 +510,36 @@ def compare_runs(
     )
 
 
-def list_evaluators() -> list[s.EvaluatorOut]:
+def saved_comparison(db: Session, report: m.RegressionReport) -> s.CompareOut:
+    """Rebuilt from the stored results, which never change once a run has finished.
+
+    The gates are the stored ones: they record the decision that was made at the time.
+    """
+    baseline = load_run(db, db.get_one(m.ExperimentRun, report.baseline_run_id))
+    comparison = compare(
+        baseline, load_run(db, db.get_one(m.ExperimentRun, report.candidate_run_id))
+    )
+    return s.CompareOut(
+        report_id=report.id,
+        passed=report.passed,
+        counts=report.summary["counts"],
+        lost_measurements=report.summary["lost_measurements"],
+        gates=report.gates["results"],
+        comparison=comparison,
+    )
+
+
+def render_report(db: Session, report: m.RegressionReport, format_: str) -> str:
+    saved = saved_comparison(db, report)
+    render = {"json": to_json, "html": to_html, "junit": to_junit, "markdown": to_markdown}
+    return render[format_](saved.comparison, saved.gates)
+
+
+def list_evaluators(db: Session, project: m.Project | None) -> list[s.EvaluatorOut]:
+    used: dict[tuple[str, str], datetime] = {}
+    if project:
+        rows = select(m.EvaluatorDefinition).where(m.EvaluatorDefinition.project_id == project.id)
+        used = {(row.name, row.version): row.created_at for row in db.scalars(rows)}
     return [
         s.EvaluatorOut(
             name=name,
@@ -382,6 +547,8 @@ def list_evaluators() -> list[s.EvaluatorOut]:
             category=kind.category,
             description=(kind.__doc__ or name.replace("_", " ").capitalize()).strip(),
             config_schema=kind.model_json_schema(),
+            calls_model=kind.category == "judge" or "model" in kind.model_fields,
+            first_used_at=used.get((name, kind.version)),
         )
         for name, kind in available().items()
     ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,8 @@ import pytest
 import redis
 from api_client import PASSWORD, Account, settings
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from traceproof import TraceProof
@@ -89,6 +91,32 @@ def test_reusing_a_refresh_token_ends_the_session(client, alice) -> None:
     second = refresh(first).json()["refresh_token"]
     assert refresh(first).status_code == 401
     assert refresh(second).status_code == 401
+
+
+def test_a_deactivated_user_cannot_renew_a_session(client, db, alice) -> None:
+    db.query(m.User).filter_by(email="alice@example.com").update({"is_active": False})
+    db.commit()
+    body = {"refresh_token": alice.tokens["refresh_token"]}
+    assert client.post("/api/v1/auth/refresh", json=body).status_code == 401
+    assert alice.get("/projects").status_code == 401
+
+
+def test_project_names_are_unique_within_a_workspace_only(alice) -> None:
+    body = {"workspace_id": alice.workspace["id"], "name": "Demo"}
+    again = alice.post("/projects", body)
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "project_exists")
+    other = alice.post("/workspaces", {"name": "Second"}).json()
+    created = alice.post("/projects", {**body, "workspace_id": other["id"]})
+    assert created.status_code == 201
+    listed = alice.get("/projects", workspace_id=other["id"]).json()
+    assert [p["id"] for p in listed["items"]] == [created.json()["id"]]
+
+
+def test_renaming_a_project_keeps_its_slug_and_is_audited(client, db, alice) -> None:
+    path = f"/api/v1/projects/{alice.project}"
+    renamed = client.patch(path, json={"name": "New name"}, headers=alice.user).json()
+    assert (renamed["name"], renamed["slug"]) == ("New name", "demo")
+    assert db.query(m.AuditEvent).filter_by(action="project.update").count() == 1
 
 
 @pytest.mark.parametrize("header", [None, "Bearer nonsense", "Bearer tp_nonsense", "Basic eDp5"])
@@ -372,6 +400,36 @@ def test_oversized_bodies_are_refused_with_or_without_a_length(database_url) -> 
         assert http.post(url, content=(b"{" for _ in range(3))).status_code == 422
 
 
+def test_registration_can_be_closed(database_url, engine) -> None:
+    app = create_app(settings(database_url, allow_registration=False))
+    body = {"email": "new@example.com", "name": "New", "password": PASSWORD}
+    with TestClient(app) as http:
+        answer = http.post("/api/v1/auth/register", json=body)
+    assert (answer.status_code, answer.json()["error"]["code"]) == (403, "registration_closed")
+
+
+def test_values_that_json_lacks_are_kept_as_text(alice) -> None:
+    body = json.dumps({"traces": [trace("t1", span(input={"score": float("nan")}))]})
+    headers = alice.key | {"Content-Type": "application/json"}
+    assert alice.http.post("/api/v1/traces/batch", content=body, headers=headers).json()["accepted"]
+    trace_id = alice.get("/traces", alice.key).json()["items"][0]["id"]
+    assert alice.get(f"/traces/{trace_id}").json()["input"] == {"score": "nan"}
+
+
+def test_database_errors_do_not_reveal_stored_text(database_url) -> None:
+    app = create_app(settings(database_url))
+    with app.state.session_factory() as db, pytest.raises(DBAPIError) as error:
+        db.execute(text("SELECT CAST(:prompt AS integer)"), {"prompt": "private prompt"})
+    assert "[SQL parameters hidden" in str(error.value)
+
+
+def test_invented_methods_share_one_metric_label(client) -> None:
+    for name in ("ZZTOP", "ZZTOPPED"):
+        client.request(name, "/api/v1/traces")
+    metrics = client.get("/metrics").text
+    assert 'method="OTHER"' in metrics and "ZZTOP" not in metrics
+
+
 def test_auth_attempts_are_limited(database_url) -> None:
     app = create_app(settings(database_url, auth_rate_limit_per_minute=3))
     app.state.rate_limiter.retry_after = _frozen_window(app.state.rate_limiter)
@@ -380,6 +438,23 @@ def test_auth_attempts_are_limited(database_url) -> None:
         replies = [http.post("/api/v1/auth/login", json=body) for _ in range(4)]
     assert [r.status_code for r in replies] == [401, 401, 401, 429]
     assert int(replies[-1].headers["retry-after"]) >= 1
+
+
+def test_limits_follow_the_account_and_spare_signed_in_users(database_url) -> None:
+    app = create_app(settings(database_url, auth_rate_limit_per_minute=3))
+    app.state.rate_limiter.retry_after = _frozen_window(app.state.rate_limiter)
+    url, guess = "/api/v1/auth/login", {"email": "victim@b.co", "password": "x"}
+    replies = [
+        TestClient(app, client=(f"10.0.0.{i}", 1)).post(url, json=guess).status_code
+        for i in range(4)
+    ]
+    assert replies == [401, 401, 401, 429]
+    # A web server sends everyone's requests from one address.
+    with TestClient(app, client=("10.0.1.1", 1)) as web:
+        body = {"email": f"{uuid.uuid4().hex}@b.co", "name": "A", "password": PASSWORD}
+        tokens = web.post("/api/v1/auth/register", json=body).json()
+        me = {"Authorization": f"Bearer {tokens['access_token']}"}
+        assert {web.get("/api/v1/auth/me", headers=me).status_code for _ in range(9)} == {200}
 
 
 def _frozen_window(limiter: RateLimiter):

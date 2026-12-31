@@ -75,6 +75,7 @@ class Plan:
     """Everything the threads read. Loaded once, detached from any session."""
 
     job_id: uuid.UUID
+    workspace_id: uuid.UUID
     run: m.ExperimentRun
     config: ExperimentConfig
     prompt: str | None
@@ -97,6 +98,8 @@ def execute_job(
     concurrency: int = 8,
     max_attempts: int = 4,
     default_provider_limit: int = 4,
+    max_provider_limit: int = 32,
+    provider_workspaces: frozenset[uuid.UUID] | None = None,
 ) -> Verdict:
     lock_id = job_id.int & 0x7FFF_FFFF_FFFF_FFFF
     with sessions() as guard:
@@ -111,8 +114,14 @@ def execute_job(
             if plan is None:
                 return Verdict.NOTHING_TO_DO
             try:
+                if provider_workspaces is not None and plan.workspace_id not in provider_workspaces:
+                    _refuse_hosted_providers(plan.config)
                 resources = _limited(
-                    make_resources(plan.prices), plan, slots, default_provider_limit
+                    make_resources(plan.prices),
+                    plan,
+                    slots,
+                    default_provider_limit,
+                    max_provider_limit,
                 )
                 evaluators = _rebuild(plan.config, resources)
             except ValueError as exc:
@@ -176,6 +185,7 @@ def _start(db: Session, job_id: uuid.UUID, max_attempts: int) -> Plan | None:
     examples = [e for e in examples_of(db, experiment.dataset_version_id) if e.id not in finished]
     plan = Plan(
         job_id=job_id,
+        workspace_id=workspace_id,
         run=run,
         config=ExperimentConfig.model_validate(experiment.config),
         prompt=prompt,
@@ -205,11 +215,26 @@ class _Limited:
             return self._provider.embed(model, texts)
 
 
-def _limited(resources: Resources, plan: Plan, slots: SlotFactory, default: int) -> Resources:
+def _refuse_hosted_providers(config: ExperimentConfig) -> None:
+    """For workspaces that may not spend the operator's money."""
+    used = [spec.config.get("provider") for spec in config.evaluators]
+    if isinstance(config.target, LlmTarget):
+        used.append(config.target.provider)
+    if hosted := sorted({name for name in used if name and name != "offline"}):
+        raise ValueError(
+            f"This workspace may not use {', '.join(hosted)}. The operator of this server "
+            "decides who can, with TRACEPROOF_PROVIDER_WORKSPACES."
+        )
+
+
+def _limited(
+    resources: Resources, plan: Plan, slots: SlotFactory, default: int, most: int
+) -> Resources:
     def wrap(factory: Callable[[str], Any]) -> Callable[[str], Any]:
         def build(name: str) -> Any:
-            limit = plan.limits.get(name, default)
-            return _Limited(factory(name), lambda: slots(name, limit))
+            limit = min(plan.limits.get(name, default), most)
+            # Counted for each workspace, so that a busy one cannot block the others.
+            return _Limited(factory(name), lambda: slots(f"{plan.workspace_id}:{name}", limit))
 
         return build
 
@@ -292,7 +317,7 @@ def _process(
     failed = output.error is not None or any(r.outcome is Outcome.ERROR for r in case.results)
     with sessions() as db:
         # Results and progress commit together, so the counters always match the rows.
-        stored = save_results(db, plan.run, row.id, case.results)
+        stored = save_results(db, plan.run, row.id, case.results, output.trace_id)
         cancel = _progress(db, plan.job_id, failed if stored else None)
         db.commit()
     return True, cancel
