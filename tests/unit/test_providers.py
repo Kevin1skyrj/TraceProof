@@ -22,6 +22,7 @@ from traceproof_providers.errors import (
     AuthenticationFailed,
     InvalidRequest,
     InvalidResponse,
+    ProviderError,
     ProviderTimeout,
     ProviderUnavailable,
     RateLimited,
@@ -159,6 +160,17 @@ def test_errors_are_classified_and_retried_only_when_useful(reply, error, attemp
     assert len(stub.requests) == attempts
 
 
+def test_replies_about_the_operators_account_stay_private() -> None:
+    def problem(status: int) -> str:
+        reply = httpx.Response(status, json={"error": {"message": "org-123 has no credit"}})
+        with pytest.raises(ProviderError) as error:
+            Stub(reply).provider("openai").complete(ask())
+        return str(error.value)
+
+    assert "org-123" not in problem(401) + problem(429) + problem(500)
+    assert "org-123" in problem(400), "a complaint about the request helps its author"
+
+
 def test_retry_after_is_honoured_unless_it_would_block_a_worker() -> None:
     stub = Stub(httpx.Response(429, headers={"retry-after": "7"}), ANTHROPIC)
     stub.provider("anthropic").complete(ask())
@@ -215,6 +227,41 @@ def test_anthropic_tool_loop_replays_the_turn_and_groups_results() -> None:
     assert sent[1]["content"] == ANTHROPIC["content"]  # with its thinking block
     assert [r["is_error"] for r in sent[2]["content"]] == [False, True]
     assert len(sent) == 3
+
+
+@pytest.mark.parametrize("name", ["openai", "gemini", "ollama"])
+def test_tool_results_return_to_the_call_they_answer(name) -> None:
+    stub = Stub(ALL[name][1])
+    provider = stub.provider(name)
+    first = provider.complete(ask())
+    result = Message(role="tool", tool_call_id=first.tool_calls[0].id, content="found")
+    provider.complete(ask(messages=[*ask().messages, first.as_message(), result]))
+    body = stub.body()
+    if name == "gemini":
+        assert body["contents"][1]["role"] == "model"
+        answer = {"name": "lookup", "response": {"result": "found"}}
+        assert body["contents"][2]["parts"] == [{"functionResponse": answer}]
+        return
+    call, answer = body["messages"][1:]
+    assert call["tool_calls"][0]["function"]["name"] == "lookup"
+    key, value = ("tool_call_id", "c1") if name == "openai" else ("tool_name", "lookup")
+    assert (answer["role"], answer["content"], answer[key]) == ("tool", "found", value)
+
+
+def test_gemini_accepts_a_conversation_started_by_another_provider() -> None:
+    stub = Stub(ANTHROPIC, GEMINI)
+    turn = stub.provider("anthropic").complete(ask()).as_message()
+    results = [
+        Message(role="tool", tool_call_id="c1", content="one"),
+        Message(role="tool", tool_call_id="c1", content="two", is_error=True),
+    ]
+    stub.provider("gemini").complete(ask(messages=[*ask().messages, turn, *results]))
+    _, model, answers = stub.body()["contents"]
+    assert model["parts"][1] == {"functionCall": {"name": "lookup", "args": {"id": 1}}}
+    assert [list(p["functionResponse"]["response"]) for p in answers["parts"]] == [
+        ["result"],
+        ["error"],
+    ]
 
 
 def test_openai_request_and_refusal() -> None:

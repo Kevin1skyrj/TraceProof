@@ -150,7 +150,17 @@ class ExperimentOut(Response):
     created_at: datetime
 
 
+class ExperimentListed(ExperimentOut):
+    latest_run: RunOut | None
+
+
 class ExperimentDetail(ExperimentOut):
+    dataset_id: uuid.UUID
+    dataset_name: str
+    dataset_version: int
+    prompt_id: uuid.UUID | None
+    prompt_name: str | None
+    prompt_version: int | None
     runs: list[RunOut]
 
 
@@ -158,7 +168,8 @@ CleanOutput = Annotated[TargetOutput, BeforeValidator(clean)]
 
 
 class RunIn(Request):
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
+    # Stored behind the experiment's id, in a column of 200 characters.
+    idempotency_key: CleanStr | None = Field(default=None, min_length=1, max_length=160)
     outputs: dict[str, CleanOutput] | None = Field(
         default=None, description="Keyed by example id. Required for recorded targets."
     )
@@ -187,14 +198,30 @@ class EvaluationDetail(JobOut):
     total_results: int
 
 
+class CaseOut(Response):
+    """What the application answered for one example, with every evaluator's verdict on it."""
+
+    example_id: str
+    query: str
+    category: str
+    output: str
+    error: str | None
+    latency_ms: float | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    results: list[ResultOut]
+
+
 class CompareIn(Request):
     baseline_run_id: uuid.UUID
     candidate_run_id: uuid.UUID
     thresholds: dict[str, float] = Field(default_factory=dict)
+    save: bool = Field(default=True, description="Keep the outcome as a regression report")
 
 
 class CompareOut(Response):
-    report_id: uuid.UUID
+    report_id: uuid.UUID | None
     passed: bool
     counts: dict[str, int]
     lost_measurements: int
@@ -218,3 +245,5 @@ class EvaluatorOut(Response):
     category: Literal["deterministic", "semantic", "judge", "rag", "agent"]
     description: str
     config_schema: dict[str, Any]
+    calls_model: bool
+    first_used_at: datetime | None = None

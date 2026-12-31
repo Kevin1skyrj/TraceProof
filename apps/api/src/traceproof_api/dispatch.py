@@ -23,6 +23,11 @@ class Dispatcher:
                 "visibility_timeout": 3_600,
             }
 
+    def close(self) -> None:
+        if self._celery:
+            self._celery.close()
+            self._celery.pool.force_close_all()
+
     def send(self, job_id: uuid.UUID) -> bool:
         if self._celery is None:
             return False

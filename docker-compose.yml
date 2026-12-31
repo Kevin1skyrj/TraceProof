@@ -1,0 +1,159 @@
+# python scripts/make_env.py && docker compose up --build
+# Dashboard: http://localhost:3000   API: http://localhost:8000/docs
+name: traceproof
+
+x-python: &python
+  image: traceproof-python
+  build:
+    context: .
+    dockerfile: infrastructure/docker/python.Dockerfile
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-environment: &environment
+  TRACEPROOF_DATABASE_URL: postgresql://traceproof:${POSTGRES_PASSWORD:?Run python scripts/make_env.py}@postgres:5432/traceproof
+  TRACEPROOF_REDIS_URL: redis://redis:6379/0
+  TRACEPROOF_LOG_LEVEL: ${TRACEPROOF_LOG_LEVEL:-INFO}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: traceproof
+      POSTGRES_DB: traceproof
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/make_env.py}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, traceproof, -d, traceproof]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Queue messages must never be evicted to make room.
+    command: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+    volumes: [redis:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    <<: *python
+    restart: "no"
+    command: [python, -m, traceproof_database.migrate, upgrade]
+    environment:
+      DATABASE_URL: postgresql://traceproof:${POSTGRES_PASSWORD}@postgres:5432/traceproof
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *python
+    environment:
+      <<: *environment
+      TRACEPROOF_JWT_SECRET: ${TRACEPROOF_JWT_SECRET:?Run python scripts/make_env.py}
+      TRACEPROOF_RATE_LIMIT_PER_MINUTE: ${TRACEPROOF_RATE_LIMIT_PER_MINUTE:-600}
+      TRACEPROOF_AUTH_RATE_LIMIT_PER_MINUTE: ${TRACEPROOF_AUTH_RATE_LIMIT_PER_MINUTE:-20}
+      TRACEPROOF_ALLOW_REGISTRATION: ${TRACEPROOF_ALLOW_REGISTRATION:-true}
+      # Only the dashboard may say on whose behalf it calls.
+      FORWARDED_ALLOW_IPS: 172.28.0.10
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *python
+    command: [celery, -A, traceproof_worker.app, worker, --beat, --schedule, /tmp/beat, --pool, threads, --concurrency, "4", --loglevel, WARNING]
+    environment:
+      <<: *environment
+      TRACEPROOF_METRICS_PORT: 9100
+      TRACEPROOF_JOB_CONCURRENCY: ${TRACEPROOF_JOB_CONCURRENCY:-8}
+      TRACEPROOF_DEFAULT_PROVIDER_CONCURRENCY: ${TRACEPROOF_DEFAULT_PROVIDER_CONCURRENCY:-4}
+      TRACEPROOF_MAX_PROVIDER_CONCURRENCY: ${TRACEPROOF_MAX_PROVIDER_CONCURRENCY:-32}
+      TRACEPROOF_PROVIDER_WORKSPACES: ${TRACEPROOF_PROVIDER_WORKSPACES:-*}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+    # Time to finish the cases in progress before a restart.
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: [CMD-SHELL, "celery -A traceproof_worker.app inspect ping -d celery@$$HOSTNAME -t 5"]
+      interval: 30s
+      timeout: 15s
+      start_period: 15s
+      retries: 3
+
+  web:
+    image: traceproof-web
+    build:
+      context: apps/web
+      dockerfile: ../../infrastructure/docker/web.Dockerfile
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TRACEPROOF_API_URL: http://api:8000
+      TRACEPROOF_INSECURE_COOKIES: ${TRACEPROOF_INSECURE_COOKIES:-false}
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    networks:
+      default: { ipv4_address: 172.28.0.10 }
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # docker compose --profile demo run --rm demo
+  demo:
+    <<: *python
+    profiles: [demo]
+    restart: "no"
+    command: [python, -m, traceproof_examples.seed, --url, "http://api:8000"]
+    environment:
+      DEMO_PASSWORD:
+    depends_on:
+      api: { condition: service_healthy }
+      worker: { condition: service_started }
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    volumes: ["./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro", "./infrastructure/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    ports: ["127.0.0.1:16686:16686"]
+
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 172.28.0.0/24 }]
+
+volumes:
+  postgres:
+  redis:

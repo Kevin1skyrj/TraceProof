@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Colors are named by role. Chart and status colors were checked for color blindness. */
+:root {
+  color-scheme: light;
+  --page: #f7f7f8;
+  --surface: #ffffff;
+  --sunken: #f1f1f3;
+  --line: #e3e3e6;
+  --line-strong: #bdbdc4;
+  --ink: #191919;
+  --ink-soft: #5c5c63;
+  --accent: #1b64be;
+  --accent-ink: #ffffff;
+  --accent-wash: #e6effb;
+  --good: #006c10;
+  --good-wash: #e2f3e4;
+  --warn: #7d5200;
+  --warn-wash: #fdf0d2;
+  --bad: #b52425;
+  --bad-wash: #fbe6e6;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --mark-good: #0aac23;
+  --mark-bad: #dc3c3d;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0f0f10;
+  --surface: #191919;
+  --sunken: #232325;
+  --line: #303033;
+  --line-strong: #55555b;
+  --ink: #efefef;
+  --ink-soft: #a5a5ab;
+  --accent: #6aabf1;
+  --accent-ink: #0b0b0b;
+  --accent-wash: #1a2c42;
+  --good: #53c556;
+  --good-wash: #16301a;
+  --warn: #fbb315;
+  --warn-wash: #372a0c;
+  --bad: #f08a8b;
+  --bad-wash: #3d1c1d;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--ink-soft);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-wash: var(--accent-wash);
+  --color-good: var(--good);
+  --color-good-wash: var(--good-wash);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --color-bad: var(--bad);
+  --color-bad-wash: var(--bad-wash);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-size: 14px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

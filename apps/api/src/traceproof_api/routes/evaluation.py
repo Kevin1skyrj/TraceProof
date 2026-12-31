@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Form, Query, Request, Response, UploadFile
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,7 +13,7 @@ from traceproof_api.deps import Caller, Db, Principal, SelectedProject, require_
 from traceproof_api.errors import ApiError, not_found
 from traceproof_api.schemas import Name, Page
 from traceproof_api.services import evaluation as service
-from traceproof_core.datasets import DatasetError, parse_jsonl
+from traceproof_core.datasets import DatasetError, Example, parse_jsonl
 from traceproof_core.evaluation import JobStatus, Outcome
 from traceproof_database import models as m
 
@@ -65,10 +65,22 @@ def listing[T: m.ProjectOwned](
 # --- Datasets ----------------------------------------------------------------------------
 
 
+HEADER = ("id", "project_id", "name", "description", "created_at")
+
+
+def datasets_out(db: Session, rows: list[m.Dataset]) -> list[s.DatasetOut]:
+    versions = service.versions_by_dataset(db, [row.id for row in rows])
+    return [
+        s.DatasetOut(
+            **{f: getattr(row, f) for f in HEADER},
+            versions=[s.DatasetVersionOut.model_validate(v) for v in versions[row.id]],
+        )
+        for row in rows
+    ]
+
+
 def dataset_out(db: Session, dataset: m.Dataset) -> s.DatasetOut:
-    versions = [s.DatasetVersionOut.model_validate(v) for v in service.versions_of(db, dataset.id)]
-    fields = ("id", "project_id", "name", "description", "created_at")
-    return s.DatasetOut(**{f: getattr(dataset, f) for f in fields}, versions=versions)
+    return datasets_out(db, [dataset])[0]
 
 
 @datasets.post("", status_code=201)
@@ -104,7 +116,7 @@ def list_datasets(
     db: Db, project: SelectedProject, limit: Limit = 50, offset: Offset = 0
 ) -> Page[s.DatasetOut]:
     rows, total = listing(db, m.Dataset, project, limit, offset)
-    return Page(items=[dataset_out(db, row) for row in rows], total=total)
+    return Page(items=datasets_out(db, rows), total=total)
 
 
 @datasets.get("/{dataset_id}")
@@ -133,10 +145,19 @@ def add_dataset_version(
 # --- Prompts -----------------------------------------------------------------------------
 
 
+def prompts_out(db: Session, rows: list[m.PromptTemplate]) -> list[s.PromptOut]:
+    latest = service.latest_prompt_versions(db, [row.id for row in rows])
+    return [
+        s.PromptOut(
+            **{f: getattr(row, f) for f in HEADER},
+            latest=s.PromptVersionOut.model_validate(latest[row.id]),
+        )
+        for row in rows
+    ]
+
+
 def prompt_out(db: Session, prompt: m.PromptTemplate) -> s.PromptOut:
-    latest = s.PromptVersionOut.model_validate(service.prompt_versions(db, prompt.id)[0])
-    fields = ("id", "project_id", "name", "description", "created_at")
-    return s.PromptOut(**{f: getattr(prompt, f) for f in fields}, latest=latest)
+    return prompts_out(db, [prompt])[0]
 
 
 @prompts.post("", status_code=201)
@@ -150,7 +171,7 @@ def list_prompts(
     db: Db, project: SelectedProject, limit: Limit = 50, offset: Offset = 0
 ) -> Page[s.PromptOut]:
     rows, total = listing(db, m.PromptTemplate, project, limit, offset)
-    return Page(items=[prompt_out(db, row) for row in rows], total=total)
+    return Page(items=prompts_out(db, rows), total=total)
 
 
 @prompts.get("/{prompt_id}/versions", response_model=list[s.PromptVersionOut])
@@ -195,12 +216,19 @@ def create_experiment(body: s.ExperimentIn, db: Db, caller: Caller) -> m.Experim
     return service.create_experiment(db, writable(db, caller, body.project_id), body)
 
 
-@experiments.get("", response_model=Page[s.ExperimentOut])
+@experiments.get("")
 def list_experiments(
     db: Db, project: SelectedProject, limit: Limit = 50, offset: Offset = 0
-) -> dict[str, Any]:
+) -> Page[s.ExperimentListed]:
     rows, total = listing(db, m.Experiment, project, limit, offset)
-    return {"items": rows, "total": total}
+    latest = service.latest_runs(db, [row.id for row in rows])
+    items = [
+        s.ExperimentListed(
+            **s.ExperimentOut.model_validate(row).model_dump(), latest_run=latest.get(row.id)
+        )
+        for row in rows
+    ]
+    return Page(items=items, total=total)
 
 
 @experiments.post("/compare")
@@ -209,14 +237,24 @@ def compare_runs(body: s.CompareIn, db: Db, caller: Caller) -> s.CompareOut:
     candidate = owned(db, caller, m.ExperimentRun, body.candidate_run_id, "Run", "member")
     if baseline.project_id != candidate.project_id:
         raise not_found("Run")
-    return service.compare_runs(db, baseline, candidate, body.thresholds)
+    return service.compare_runs(db, baseline, candidate, body.thresholds, body.save)
 
 
 @experiments.get("/{experiment_id}")
 def get_experiment(experiment_id: uuid.UUID, db: Db, caller: Caller) -> s.ExperimentDetail:
     experiment = owned(db, caller, m.Experiment, experiment_id, "Experiment")
-    base = s.ExperimentOut.model_validate(experiment).model_dump()
-    return s.ExperimentDetail(**base, runs=service.runs_of(db, experiment))
+    return service.experiment_detail(db, experiment)
+
+
+@experiments.get("/{experiment_id}/examples")
+def list_experiment_examples(
+    experiment_id: uuid.UUID, db: Db, caller: Caller, limit: Limit = 50, offset: Offset = 0
+) -> Page[Example]:
+    """The examples to produce outputs for, from the dataset version the experiment uses."""
+    experiment = owned(db, caller, m.Experiment, experiment_id, "Experiment")
+    version = db.get_one(m.DatasetVersion, experiment.dataset_version_id)
+    items = service.examples_page(db, version, limit, offset)
+    return Page(items=items, total=version.example_count)
 
 
 def _start(
@@ -224,13 +262,15 @@ def _start(
     caller: Principal,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     experiment_id: uuid.UUID,
     body: s.RunIn,
 ) -> m.EvaluationJob:
     experiment = owned(db, caller, m.Experiment, experiment_id, "Experiment", "member")
     job, created = service.start_run(db, experiment, body)
     if created:
-        request.app.state.dispatcher.send(job.id)
+        # The job is saved, so the caller need not wait for a broker that may be down.
+        background.add_task(request.app.state.dispatcher.send, job.id)
     else:
         response.status_code = 200
     return job
@@ -244,9 +284,10 @@ def run_experiment(
     caller: Caller,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
 ) -> m.EvaluationJob:
     """Queues a run and returns at once. Poll GET /evaluations/{id} for progress."""
-    return _start(db, caller, request, response, experiment_id, body)
+    return _start(db, caller, request, response, background, experiment_id, body)
 
 
 # --- Evaluations -------------------------------------------------------------------------
@@ -254,9 +295,14 @@ def run_experiment(
 
 @evaluations.post("", status_code=202, response_model=s.JobOut)
 def create_evaluation(
-    body: s.EvaluationIn, db: Db, caller: Caller, request: Request, response: Response
+    body: s.EvaluationIn,
+    db: Db,
+    caller: Caller,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
 ) -> m.EvaluationJob:
-    return _start(db, caller, request, response, body.experiment_id, body)
+    return _start(db, caller, request, response, background, body.experiment_id, body)
 
 
 @evaluations.get("", response_model=Page[s.JobOut])
@@ -292,6 +338,21 @@ def get_evaluation(
     return s.EvaluationDetail(**base, results=results, total_results=total)
 
 
+@evaluations.get("/{job_id}/cases")
+def list_cases(
+    job_id: uuid.UUID,
+    db: Db,
+    caller: Caller,
+    outcome: Outcome | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[s.CaseOut]:
+    """Answers and verdicts together. Available as soon as the first case is saved."""
+    job = owned(db, caller, m.EvaluationJob, job_id, "Evaluation")
+    items, total = service.cases_page(db, job, outcome.value if outcome else None, limit, offset)
+    return Page(items=items, total=total)
+
+
 @evaluations.post("/{job_id}/cancel", response_model=s.JobOut)
 def cancel_evaluation(job_id: uuid.UUID, db: Db, caller: Caller) -> m.EvaluationJob:
     return service.cancel_job(
@@ -300,8 +361,12 @@ def cancel_evaluation(job_id: uuid.UUID, db: Db, caller: Caller) -> m.Evaluation
 
 
 @other.get("/evaluators")
-def list_evaluators(_: Caller) -> list[s.EvaluatorOut]:
-    return service.list_evaluators()
+def list_evaluators(
+    db: Db, caller: Caller, project_id: uuid.UUID | None = None
+) -> list[s.EvaluatorOut]:
+    """With a project, also shows when it first used each evaluator."""
+    chosen = project_id or caller.api_key_project_id
+    return service.list_evaluators(db, require_project(db, caller, chosen) if chosen else None)
 
 
 @other.get("/regression-reports", response_model=Page[s.ReportOut])
@@ -310,3 +375,33 @@ def list_reports(
 ) -> dict[str, Any]:
     rows, total = listing(db, m.RegressionReport, project, limit, offset)
     return {"items": rows, "total": total}
+
+
+@other.get("/regression-reports/{report_id}")
+def get_report(report_id: uuid.UUID, db: Db, caller: Caller) -> s.CompareOut:
+    return service.saved_comparison(db, owned(db, caller, m.RegressionReport, report_id, "Report"))
+
+
+MEDIA_TYPES = {
+    "json": ("application/json", "json"),
+    "html": ("text/html", "html"),
+    "junit": ("application/xml", "xml"),
+    "markdown": ("text/markdown", "md"),
+}
+
+
+@other.get("/regression-reports/{report_id}/download")
+def download_report(
+    report_id: uuid.UUID,
+    db: Db,
+    caller: Caller,
+    format: Literal["json", "html", "junit", "markdown"] = "html",
+) -> Response:
+    report = owned(db, caller, m.RegressionReport, report_id, "Report")
+    media_type, extension = MEDIA_TYPES[format]
+    # Always an attachment: the report quotes untrusted model output.
+    name = f"regression-report-{report.id}.{extension}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    return Response(
+        service.render_report(db, report, format), media_type=media_type, headers=headers
+    )

@@ -18,19 +18,23 @@ from traceproof_api.dispatch import Dispatcher
 from traceproof_api.errors import ApiError, install_error_handlers
 from traceproof_api.middleware import API_PREFIX, RequestContextMiddleware
 from traceproof_api.ratelimit import RateLimiter
-from traceproof_api.routes import accounts, evaluation, traces
+from traceproof_api.routes import accounts, analytics, evaluation, traces, workspaces
 from traceproof_database.migrate import normalize_url
 from traceproof_observability.logs import configure_logging
+from traceproof_observability.telemetry import configure_telemetry, observe_app, observe_engine
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    telemetry = configure_telemetry("traceproof-api")
     engine = create_engine(
         normalize_url(settings.database_url.get_secret_value()),
         pool_size=settings.db_pool_size,
         pool_pre_ping=True,
+        hide_parameters=True,  # they hold prompts and answers, and errors are logged
     )
+    observe_engine(engine, telemetry)
     cache = (
         redis.Redis.from_url(
             settings.redis_url.get_secret_value(),
@@ -41,9 +45,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else None
     )
 
+    dispatcher = Dispatcher(settings.redis_url.get_secret_value() if settings.redis_url else None)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        dispatcher.close()
         engine.dispose()
         if cache is not None:
             cache.close()
@@ -53,10 +60,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Rows stay readable after commit, when the response is built from them.
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
     app.state.rate_limiter = RateLimiter(cache)
-    broker = settings.redis_url.get_secret_value() if settings.redis_url else None
-    app.state.dispatcher = Dispatcher(broker)
+    app.state.dispatcher = dispatcher
     app.add_middleware(RequestContextMiddleware, max_body_bytes=settings.max_body_bytes)
     install_error_handlers(app)
+    observe_app(app, telemetry)
 
     api = APIRouter(prefix=API_PREFIX)
     for router in (
@@ -69,6 +76,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         evaluation.experiments,
         evaluation.evaluations,
         evaluation.other,
+        analytics.router,
+        workspaces.workspace,
+        workspaces.sessions,
+        workspaces.feedback,
     ):
         api.include_router(router)
     app.include_router(api)

@@ -10,6 +10,8 @@ from traceproof_api import schemas as s
 from traceproof_api.deps import Caller, Db, SelectedProject, require_project
 from traceproof_api.errors import ApiError, not_found
 from traceproof_api.services import traces as service
+from traceproof_api.services import workspaces
+from traceproof_api.workspace_schemas import TraceEvaluation
 from traceproof_database import models as m
 from traceproof_observability.metrics import TRACES_INGESTED
 
@@ -89,3 +91,8 @@ def get_trace(trace_id: uuid.UUID, db: Db, caller: Caller) -> m.Trace:
 @router.get("/{trace_id}/spans", response_model=list[s.SpanOut])
 def get_spans(trace_id: uuid.UUID, db: Db, caller: Caller) -> list[m.Span]:
     return service.list_spans(db, _visible_trace(trace_id, db, caller))
+
+
+@router.get("/{trace_id}/evaluations", response_model=list[TraceEvaluation])
+def get_trace_evaluations(trace_id: uuid.UUID, db: Db, caller: Caller) -> workspaces.Rows:
+    return workspaces.trace_evaluations(db, _visible_trace(trace_id, db, caller))

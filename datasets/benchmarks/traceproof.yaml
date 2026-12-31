@@ -1,0 +1,26 @@
+# Runs offline: rule-based stand-ins answer, so the scores say nothing about any real model.
+# The limits are what the stand-ins reach. They catch a change that breaks the applications,
+# the evaluators or the data.
+evaluation:
+  dataset: traceproof-100.jsonl
+  evaluators:
+    - contains
+    - refusal
+    - citation_ids
+    - citation_validity
+    - {name: recall_at_k, config: {k: 4}}
+    - reciprocal_rank
+    - tool_selection
+    - tool_arguments
+    - tool_sequence
+    - unnecessary_tool_calls
+    - json_valid
+    - json_schema
+  thresholds:
+    max_evaluator_errors: 0
+    min_pass_rate: 0.86
+    citation_validity: 1
+    json_valid: 1
+    recall_at_k: 0.95
+    refusal: 0.91
+    tool_selection: 0.94

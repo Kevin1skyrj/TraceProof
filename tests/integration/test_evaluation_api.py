@@ -11,6 +11,7 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -24,6 +25,7 @@ from traceproof_api.main import create_app
 from traceproof_database import models as m
 from traceproof_evaluators.setup import resources_from_environment
 from traceproof_providers import ProviderUnavailable
+from traceproof_worker import app as worker_app
 from traceproof_worker.app import purge_traces, stalled_jobs
 from traceproof_worker.execute import Verdict, execute_job
 
@@ -260,6 +262,15 @@ def test_recorded_outputs_are_evaluated_without_calling_a_model(owner, sessions)
     failed = ok(owner.get(f"/evaluations/{job['id']}", outcome="FAILED"))
     assert [(r["example_id"], r["evaluator"]) for r in failed["results"]] == [("open", "contains")]
 
+    path = f"/evaluations/{job['id']}/cases"
+    everything = ok(owner.get(path))
+    assert [c["example_id"] for c in everything["items"]] == ["crypto", "fee", "open"]
+    assert ok(owner.get(path, limit=1, offset=1))["items"] == everything["items"][1:2]
+    wrong = ok(owner.get(path, outcome="FAILED"))
+    assert wrong["total"] == 1
+    # The verdicts that passed are shown too, because they belong to the same answer.
+    assert (wrong["items"][0]["output"], len(wrong["items"][0]["results"])) == ("At ten", 2)
+
 
 def test_experiment_configuration_is_validated_and_frozen(owner):
     dataset, prompt = make_dataset(owner), make_prompt(owner, GOOD)
@@ -436,6 +447,82 @@ def test_retention_deletes_only_expired_traces(db):
     assert sorted(left) == ["1", "6"]
 
 
+def test_extreme_costs_do_not_stop_retention(owner, sessions):
+    """Eleven valid traces of this kind used to overflow the hourly total."""
+    at = (datetime.now(UTC) - timedelta(days=400)).isoformat()
+    root = {"id": "root", "name": "x", "kind": "llm", "started_at": at, "ended_at": at}
+    root |= {"model": "m", "provider": "p", "estimated_cost_usd": 9_999_999}
+    traces = [{"id": f"t{i}", "spans": [root]} for i in range(11)]
+    assert ok(owner.send(*traces))["accepted"] == 11
+    with sessions() as db:
+        purge_traces(db, datetime.now(UTC))
+        mine = m.UsageMetric.project_id == uuid.UUID(owner.project)
+        assert db.scalar(select(m.UsageMetric.estimated_cost_usd).where(mine)) == 109_999_989
+    assert ok(owner.get("/traces", owner.key))["items"] == []
+
+
+def test_one_workspaces_problem_does_not_stop_retention_for_others(
+    owner, stranger, sessions, monkeypatch
+):
+    at = (datetime.now(UTC) - timedelta(days=400)).isoformat()
+    root = {"id": "root", "name": "x", "started_at": at, "ended_at": at}
+    for account in (owner, stranger):
+        ok(account.send({"id": "t", "spans": [root]}))
+    keep = worker_app._keep_usage
+
+    def broken(db: Session, ids: Any) -> None:
+        if db.get_one(m.Trace, ids[0]).project_id == uuid.UUID(owner.project):
+            db.execute(text("SELECT 1 / 0"))
+        keep(db, ids)
+
+    monkeypatch.setattr(worker_app, "_keep_usage", broken)
+    with sessions() as db:
+        purge_traces(db, datetime.now(UTC))
+    assert len(ok(owner.get("/traces", owner.key))["items"]) == 1
+    assert ok(stranger.get("/traces", stranger.key))["items"] == []
+
+
+# --- Who may use providers -----------------------------------------------------------------
+
+
+def test_only_chosen_workspaces_spend_the_operators_money(owner, stranger, sessions):
+    allowed = frozenset({uuid.UUID(owner.workspace["id"])})
+    judge = {"name": "relevance", "config": {"provider": "anthropic", "model": "m"}}
+    for account, evaluators, status in (
+        (stranger, [judge], "FAILED"),
+        (stranger, EVALUATORS, "COMPLETED"),  # rules and offline models cost nothing
+        (owner, EVALUATORS, "COMPLETED"),
+    ):
+        dataset = make_dataset(account, uuid.uuid4().hex)
+        prompt = make_prompt(account, GOOD, uuid.uuid4().hex)
+        experiment = make_experiment(account, dataset, prompt, evaluators=evaluators)
+        job = start(account, experiment)
+        work(sessions, job, provider_workspaces=allowed)
+        shown = ok(account.get(f"/evaluations/{job['id']}"))
+        assert shown["status"] == status
+        assert ("may not use anthropic" in (shown["error"] or "")) == (status == "FAILED")
+
+
+def test_provider_slots_belong_to_a_workspace_and_respect_the_operators_limit(
+    owner, stranger, sessions
+):
+    asked = set()
+
+    def slots(name: str, limit: int) -> Any:
+        asked.add((name, limit))
+        return nullcontext()
+
+    path = f"/api/v1/workspaces/{owner.workspace['id']}/provider-limits/offline"
+    ok(owner.http.put(path, json={"max_concurrency": 256}, headers=owner.user))
+    for account in (owner, stranger):
+        experiment = make_experiment(account, make_dataset(account), make_prompt(account, GOOD))
+        work(sessions, start(account, experiment), slots=slots, max_provider_limit=10)
+    assert asked == {
+        (f"{owner.workspace['id']}:offline", 10),
+        (f"{stranger.workspace['id']}:offline", 4),
+    }
+
+
 # --- Isolation -----------------------------------------------------------------------------
 
 
@@ -451,6 +538,7 @@ def test_other_workspaces_see_nothing(owner, stranger, sessions):
             f"/prompts/{prompt['id']}/versions",
             f"/experiments/{experiment['id']}",
             f"/evaluations/{job['id']}",
+            f"/evaluations/{job['id']}/cases",
         ):
             assert stranger.get(path, headers).status_code == 404, path
         for path, body in (

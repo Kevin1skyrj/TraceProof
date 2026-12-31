@@ -28,6 +28,8 @@ class TargetOutput(Observation):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cost_usd: float | None = Field(default=None, ge=0)
+    # The id that the SDK gave the trace, which links results to it on the server.
+    trace_id: str | None = Field(default=None, max_length=64)
 
 
 Target = Callable[[Example], TargetOutput | dict[str, Any] | str]

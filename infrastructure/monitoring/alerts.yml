@@ -1,0 +1,18 @@
+groups:
+  - name: traceproof
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        annotations: { summary: "{{ $labels.job }} does not answer" }
+      - alert: ApiErrors
+        expr: sum(rate(traceproof_http_requests_total{status=~"5.."}[5m])) / sum(rate(traceproof_http_requests_total[5m])) > 0.02
+        for: 5m
+        annotations: { summary: "More than 2% of API requests fail" }
+      - alert: SlowApi
+        expr: histogram_quantile(0.95, sum by (le) (rate(traceproof_http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        annotations: { summary: "The P95 of API requests is above one second" }
+      - alert: JobRetries
+        expr: increase(traceproof_jobs_total{verdict="retry"}[15m]) > 5
+        annotations: { summary: "Evaluation jobs are being retried, so a provider may be down" }

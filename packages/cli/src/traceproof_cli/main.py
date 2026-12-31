@@ -12,12 +12,14 @@ import importlib.util
 import json
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
 from pydantic import ValidationError
 
 from traceproof_cli.outputs import parse_outputs
+from traceproof_cli.remote import Server
 from traceproof_core.datasets import Example, near_duplicates, parse_jsonl
 from traceproof_core.gates import EvaluationConfig, GateResult, check_gates, load_config
 from traceproof_core.reports import number, to_html, to_junit, to_markdown, write_reports
@@ -175,6 +177,55 @@ def check_dataset(args: argparse.Namespace) -> int:
     return GATE_FAILED if leaks else PASSED
 
 
+def import_dataset(args: argparse.Namespace) -> int:
+    name = args.name or args.dataset.stem
+    examples = parse_jsonl(read(args.dataset))
+    with Server() as server:
+        known = server.find_dataset(name)
+        if known is None:
+            version = server.import_dataset(name, args.dataset.read_bytes())["versions"][0]
+        else:
+            body = {"examples": [e.model_dump(mode="json") for e in examples]}
+            version = server.call("POST", f"/datasets/{known['id']}/versions", json=body)
+    print(f"{name}: version {version['version']}, {version['example_count']} examples")
+    print(f"dataset version id: {version['id']}")
+    return PASSED
+
+
+def run_experiment(args: argparse.Namespace) -> int:
+    config = load_config(read(args.config)) if args.config else None
+    if config and not args.baseline:
+        raise ValueError("--config sets gates, which need --baseline to compare with")
+    with Server() as server:
+        outputs = None
+        if args.outputs:
+            outputs = parse_outputs(read(args.outputs))
+        elif args.target:
+            target, examples = load_target(args.target), server.examples(args.experiment)
+            with ThreadPoolExecutor(args.concurrency) as pool:
+                produced = pool.map(lambda e: call_target(target, e), examples)
+                outputs = {e.id: output for e, output in zip(examples, produced, strict=True)}
+        job = server.start(args.experiment, outputs, args.idempotency_key)
+        print(f"run id: {job['experiment_run_id']}")
+        job = server.wait(job, args.timeout)
+        print(f"{job['status']}: {job['completed_items']} evaluated, {job['failed_items']} failed")
+        if job["status"] in ("FAILED", "CANCELLED"):
+            raise ValueError(
+                f"The run ended as {job['status']}: {job['error'] or 'no reason given'}"
+            )
+        if not args.baseline:
+            return PASSED
+        body = {
+            "baseline_run_id": args.baseline,
+            "candidate_run_id": job["experiment_run_id"],
+            "thresholds": config.thresholds if config else {},
+        }
+        result = server.call("POST", "/experiments/compare", json=body)
+    _print_comparison(Comparison.model_validate(result["comparison"]))
+    print(f"report id: {result['report_id']}")
+    return _print_gates([GateResult.model_validate(g) for g in result["gates"]])
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="traceproof", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -227,6 +278,26 @@ def _parser() -> argparse.ArgumentParser:
     command.add_argument("dataset", type=Path)
     command.add_argument("--similarity", type=float, default=0.8)
     command.set_defaults(action=check_dataset)
+    command = actions.add_parser(
+        "import", help="upload a file; a known name gets a new version (needs a server)"
+    )
+    command.add_argument("dataset", type=Path)
+    command.add_argument("--name", help="defaults to the file name")
+    command.set_defaults(action=import_dataset)
+
+    experiments = commands.add_parser("experiments", help="work with experiments on a server")
+    actions = experiments.add_subparsers(required=True, metavar="action")
+    command = actions.add_parser("run", help="run an experiment, wait and optionally compare")
+    command.add_argument("experiment", help="the experiment's id")
+    origin = command.add_mutually_exclusive_group()
+    origin.add_argument("--outputs", type=Path, help="JSONL with recorded outputs")
+    origin.add_argument("--target", help="module:function or file.py:function to call")
+    command.add_argument("--concurrency", type=int, default=4, choices=range(1, 65), metavar="N")
+    command.add_argument("--idempotency-key", help="repeating a key returns the same run")
+    command.add_argument("--timeout", type=float, default=1_800, help="seconds to wait")
+    command.add_argument("--baseline", metavar="RUN_ID", help="compare with this run")
+    command.add_argument("--config", type=Path, help="apply the thresholds in this file")
+    command.set_defaults(action=run_experiment)
     return parser
 
 

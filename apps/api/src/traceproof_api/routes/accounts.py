@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from traceproof_api import schemas as s
 from traceproof_api.deps import (
@@ -11,33 +11,48 @@ from traceproof_api.deps import (
     Config,
     Db,
     UserId,
+    limit_account_attempts,
     limit_auth_attempts,
+    limit_sessions,
     require_project,
     require_workspace_role,
 )
 from traceproof_api.services import accounts
+from traceproof_api.workspace_schemas import UserOut
 from traceproof_database import models as m
 
-auth = APIRouter(
-    prefix="/auth", tags=["Authentication"], dependencies=[Depends(limit_auth_attempts)]
-)
+auth = APIRouter(prefix="/auth", tags=["Authentication"])
+passwords = [Depends(limit_auth_attempts)]
+sessions = [Depends(limit_sessions)]
 workspaces = APIRouter(prefix="/workspaces", tags=["Workspaces"])
 projects = APIRouter(prefix="/projects", tags=["Projects"])
 
 
-@auth.post("/register", status_code=201)
+@auth.post("/register", status_code=201, dependencies=passwords)
 def register(body: s.RegisterIn, db: Db, settings: Config) -> s.TokensOut:
     return accounts.register(db, settings, body)
 
 
-@auth.post("/login")
-def login(body: s.LoginIn, db: Db, settings: Config) -> s.TokensOut:
+@auth.post("/login", dependencies=passwords)
+def login(body: s.LoginIn, db: Db, settings: Config, request: Request) -> s.TokensOut:
+    limit_account_attempts(request, settings, body.email)
     return accounts.login(db, settings, body)
 
 
-@auth.post("/refresh")
+@auth.post("/refresh", dependencies=sessions)
 def refresh(body: s.RefreshIn, db: Db, settings: Config) -> s.TokensOut:
     return accounts.refresh(db, settings, body.refresh_token)
+
+
+@auth.post("/logout", status_code=204, dependencies=sessions)
+def logout(body: s.RefreshIn, db: Db) -> None:
+    """Ends the session that this refresh token belongs to. Unknown tokens are ignored."""
+    accounts.logout(db, body.refresh_token)
+
+
+@auth.get("/me", response_model=UserOut)
+def me(db: Db, user_id: UserId) -> m.User:
+    return db.get_one(m.User, user_id)
 
 
 @workspaces.get("")

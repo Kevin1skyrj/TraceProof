@@ -12,6 +12,7 @@ dependencies = [
     "traceproof-observability",
     "celery>=5.4",
     "redis>=5.2",
+    "prometheus-client>=0.21",
     "pydantic-settings>=2.7",
 ]
 

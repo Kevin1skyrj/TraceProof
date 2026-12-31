@@ -87,15 +87,30 @@ def output_values(row: m.RunOutput) -> dict[str, Any]:
 
 
 def save_results(
-    db: Session, run: m.ExperimentRun, example_id: uuid.UUID, results: Sequence[EvaluationResult]
+    db: Session,
+    run: m.ExperimentRun,
+    example_id: uuid.UUID,
+    results: Sequence[EvaluationResult],
+    trace_external_id: str | None = None,
 ) -> bool:
-    """Returns False when these results were already stored by an earlier attempt."""
+    """Returns False when these results were already stored by an earlier attempt.
+
+    The link to a trace is left out when the trace has not arrived or was deleted.
+    """
+    trace_id = None
+    if trace_external_id:
+        trace_id = db.scalar(
+            select(m.Trace.id)
+            .where(m.Trace.project_id == run.project_id, m.Trace.external_id == trace_external_id)
+            .with_for_update(key_share=True)
+        )
     rows = [
         {
             "id": uuid.uuid4(),
             "project_id": run.project_id,
             "experiment_run_id": run.id,
             "example_id": example_id,
+            "trace_id": trace_id,
             **r.model_dump(exclude={"outcome", "cost_usd"}),
             "outcome": r.outcome.value,
             "cost_usd": None if r.cost_usd is None else Decimal(str(r.cost_usd)),

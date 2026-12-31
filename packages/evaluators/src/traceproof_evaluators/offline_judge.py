@@ -20,15 +20,21 @@ _STOPWORDS = frozenset(
 )
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 SUPPORTED_SHARE = 0.7
+# "I do not know" says something about the speaker, so there is nothing to look up.
+_ABOUT_ITSELF = re.compile(
+    r"(sorry[, ]+)?(but )?(i|we) (do not|don't|cannot|can't|could not|couldn't) "
+    r"(know|find|answer|help|say|tell)\b",
+    re.IGNORECASE,
+)
 
 
 def _content(text: str) -> set[str]:
     return set(words(text)) - _STOPWORDS
 
 
-def _share(part: str, whole: str) -> float:
+def _share(part: str, whole: set[str]) -> float:
     wanted = _content(part)
-    return len(wanted & _content(whole)) / len(wanted) if wanted else 0.0
+    return len(wanted & whole) / len(wanted) if wanted else 0.0
 
 
 def _reply(request: CompletionRequest) -> str:
@@ -38,14 +44,16 @@ def _reply(request: CompletionRequest) -> str:
     supported: list[str] = []
     unsupported: list[str] = []
     if CLAIMS in (request.system or ""):
-        text = json.dumps(sources, ensure_ascii=False)
+        known = _content(json.dumps(sources, ensure_ascii=False))
         for claim in filter(None, map(str.strip, _SENTENCE.split(output))):
-            (supported if _share(claim, text) >= SUPPORTED_SHARE else unsupported).append(claim)
+            if _ABOUT_ITSELF.match(claim):
+                continue
+            (supported if _share(claim, known) >= SUPPORTED_SHARE else unsupported).append(claim)
         count = len(supported) + len(unsupported)
         score = len(supported) / count if count else 0.0
     else:
         reference = material.get("reference_answer")
-        share = _share(str(reference), output) if reference else _share(material["query"], output)
+        share = _share(str(reference or material["query"]), _content(output))
         score = round(share * 4) / 4
     return json.dumps(
         {

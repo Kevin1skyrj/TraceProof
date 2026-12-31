@@ -1,0 +1,51 @@
+# Runs without model providers or keys: rule-based stand-ins answer. The scores describe the
+# applications and evaluators in this repository, not any real model.
+name: Evaluation
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_FROZEN: "1"
+  FIXTURE: examples/prompt-regression
+
+jobs:
+  gates:
+    name: Evaluation gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync
+
+      - name: Benchmark of 100 synthetic cases
+        run: >
+          uv run traceproof evaluate --gate
+          --config datasets/benchmarks/traceproof.yaml
+          --target traceproof_examples.benchmark:target
+          --source "synthetic benchmark, rule-based stand-ins"
+          --out reports/benchmark.json
+
+      - name: The good prompt passes
+        run: |
+          uv run traceproof evaluate --gate --config $FIXTURE/traceproof.yaml --target $FIXTURE/app.py:good --out reports/baseline.json
+          uv run traceproof ci --config $FIXTURE/traceproof.yaml --target $FIXTURE/app.py:good --baseline reports/baseline.json --out reports/good
+
+      # A gate that cannot fail protects nothing, so this step needs exit code 1 exactly:
+      # 2 would mean that the command itself is broken.
+      - name: The planted prompt regression is caught
+        run: |
+          code=0
+          uv run traceproof ci --config $FIXTURE/traceproof.yaml --target $FIXTURE/app.py:bad --baseline reports/baseline.json --out reports/planted-regression || code=$?
+          cat reports/planted-regression/summary.md >> "$GITHUB_STEP_SUMMARY"
+          test "$code" -eq 1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: evaluation-reports, path: reports }

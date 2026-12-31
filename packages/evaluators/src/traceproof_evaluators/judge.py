@@ -69,7 +69,7 @@ class _Judge(Evaluator):
     model: str = Field(min_length=1)
     threshold: float = Field(default=0.75, ge=0.0, le=1.0)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
-    max_output_tokens: int = Field(default=16_000, ge=256)
+    max_output_tokens: int = Field(default=16_000, ge=256, le=128_000)
     # Resends after an unusable reply. The provider adapter handles network retries.
     max_attempts: int = Field(default=2, ge=1, le=5)
 
@@ -167,6 +167,8 @@ def _tools(case: EvaluationInput) -> list[dict[str, Any]]:
 
 
 class AnswerCorrectness(_Judge):
+    """Whether the output agrees with the reference answer."""
+
     name: ClassVar[str] = "answer_correctness"
     rubric: ClassVar[rubrics.Rubric] = rubrics.CORRECTNESS
 
@@ -216,11 +218,15 @@ class UnsupportedClaims(_Judge):
 
 
 class Relevance(_Judge):
+    """Whether the output addresses the question that was asked."""
+
     name: ClassVar[str] = "relevance"
     rubric: ClassVar[rubrics.Rubric] = rubrics.RELEVANCE
 
 
 class Completeness(_Judge):
+    """Whether every part of the question is answered."""
+
     name: ClassVar[str] = "completeness"
     rubric: ClassVar[rubrics.Rubric] = rubrics.COMPLETENESS
 
@@ -231,11 +237,15 @@ class Completeness(_Judge):
 
 
 class InstructionFollowing(_Judge):
+    """Whether the output obeys the instructions in the query."""
+
     name: ClassVar[str] = "instruction_following"
     rubric: ClassVar[rubrics.Rubric] = rubrics.INSTRUCTIONS
 
 
 class CitationSupport(_Judge):
+    """supported claims / all claims, among claims that cite a source."""
+
     name: ClassVar[str] = "citation_support"
     rubric: ClassVar[rubrics.Rubric] = rubrics.CITATIONS
 
@@ -247,6 +257,8 @@ class CitationSupport(_Judge):
 
 
 class TaskCompletion(_Judge):
+    """Whether the task was finished, judging by the output and tool results."""
+
     name: ClassVar[str] = "task_completion"
     rubric: ClassVar[rubrics.Rubric] = rubrics.TASK
 

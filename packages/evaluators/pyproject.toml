@@ -10,7 +10,7 @@ dependencies = [
     "jsonschema>=4.23",
     "pydantic>=2.10",
     "referencing>=0.35",
-    "regex>=2024.11",
+    "google-re2>=1.1.20240702",
 ]
 
 [build-system]

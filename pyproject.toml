@@ -3,7 +3,7 @@ name = "traceproof-monorepo"
 version = "0.1.0"
 description = "TraceProof: LLM evaluation and observability platform"
 requires-python = ">=3.12"
-dependencies = ["traceproof", "traceproof-api", "traceproof-cli", "traceproof-worker"]
+dependencies = ["traceproof", "traceproof-api", "traceproof-cli", "traceproof-worker", "traceproof-examples"]
 
 [dependency-groups]
 dev = [
@@ -12,28 +12,31 @@ dev = [
     "pytest-cov>=6.0",
     "pytest-xdist>=3.6",
     "respx>=0.22",
-    "fakeredis>=2.26",
+    "fakeredis[lua]>=2.26",
     # Embedded PostgreSQL for integration tests without Docker (wheels stop at 3.12).
     "pgserver>=0.1.4; python_version < '3.13'",
     "ruff>=0.9",
     "mypy>=1.14",
     "types-pyyaml",
     "types-jsonschema",
-    "types-regex",
     "pre-commit>=4.0",
+    "psutil>=6.1",
+    "types-psutil",
+    "pip>=26.3.1",
 ]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "apps/api", "apps/worker"]
+members = ["packages/*", "apps/api", "apps/worker", "examples"]
 
 [tool.uv.sources]
 traceproof = { workspace = true }
 traceproof-api = { workspace = true }
 traceproof-cli = { workspace = true }
 traceproof-worker = { workspace = true }
+traceproof-examples = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["tests"]
@@ -50,7 +53,7 @@ markers = [
 line-length = 100
 target-version = "py312"
 extend-exclude = ["legacy"]
-src = ["packages/*/src", "apps/*/src"]
+src = ["packages/*/src", "apps/*/src", "examples/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
@@ -58,6 +61,8 @@ select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "RUF"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
 "**/migrations/versions/*" = ["E501"]
+"scripts/build_benchmark.py" = ["E501"]  # tables of cases
+"scripts/benchmark.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -65,5 +70,24 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = "celery.*"
+module = ["celery.*", "re2"]
 ignore_missing_imports = true
+
+[tool.coverage.run]
+source_pkgs = [
+    "traceproof",
+    "traceproof_api",
+    "traceproof_cli",
+    "traceproof_core",
+    "traceproof_database",
+    "traceproof_evaluators",
+    "traceproof_observability",
+    "traceproof_providers",
+    "traceproof_worker",
+]
+branch = true
+concurrency = ["thread", "greenlet"]
+omit = ["*/migrations/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "if __name__ == .__main__.:"]

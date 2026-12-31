@@ -90,14 +90,16 @@ class HttpProvider:
 
     def _error(self, response: httpx.Response) -> ProviderError:
         status = response.status_code
-        message = f"{self.name}: HTTP {status}: {_error_message(response)}"
+        # Results are shown to everyone in a workspace, and these replies are about the
+        # operator's account or network. Only complaints about the request itself are kept.
+        message = f"{self.name}: HTTP {status}"
         if status == 429:
             return RateLimited(message, _retry_after(response))
         if status in (401, 402, 403):
             return AuthenticationFailed(message)
         if status in (408, 409) or status >= 500:
             return ProviderUnavailable(message)
-        return InvalidRequest(message)
+        return InvalidRequest(f"{message}: {_error_message(response)}")
 
 
 def _error_message(response: httpx.Response) -> str:

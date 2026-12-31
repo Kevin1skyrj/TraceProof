@@ -12,3 +12,9 @@ TRACES_INGESTED = Counter("traceproof_traces_ingested_total", "Traces received",
 RATE_LIMITER_ERRORS = Counter(
     "traceproof_rate_limiter_errors_total", "Checks that fell back to local memory"
 )
+JOBS_FINISHED = Counter("traceproof_jobs_total", "Attempts to run an evaluation job", ["verdict"])
+JOB_DURATION = Histogram(
+    "traceproof_job_duration_seconds",
+    "Duration of one attempt",
+    buckets=(0.1, 0.5, 1, 5, 15, 60, 300, 900, 3600),
+)

@@ -1,48 +1,33 @@
 # Engineering decisions
 
-Short index of decisions. Longer records go in `docs/decisions/`.
+The decisions with real alternatives have a record of their own:
 
-## D-001: The original tool moved to `legacy/`, unmodified
+| | Trade-off |
+|---|---|
+| [001](docs/decisions/001-deterministic-and-judge.md) | Rules or LLM judges |
+| [002](docs/decisions/002-postgresql-for-traces.md) | PostgreSQL or an analytics database |
+| [003](docs/decisions/003-celery-and-a-jobs-table.md) | Celery or other queues |
+| [004](docs/decisions/004-evaluation-in-the-background.md) | Evaluation in the request or in the background |
+| [005](docs/decisions/005-batched-ingestion.md) | Single or batched ingestion |
+| [006](docs/decisions/006-accuracy-cost-latency.md) | Accuracy, cost and latency |
+| [007](docs/decisions/007-hosted-and-local-models.md) | Hosted or local models |
+| [008](docs/decisions/008-tokens-stay-on-the-server.md) | Tokens in the browser or on the server |
 
-**Context.** The SDK must support `from traceproof import TraceProof`. A root-level
-`traceproof.py` shadows any installed `traceproof` package whenever Python starts in the
-repository root.
+## Smaller decisions
 
-**Decision.** Move the tool, its tests, demo and fixtures to `legacy/` without editing them.
-File hashes were checked before and after the move. Its CI job runs from that directory.
-
-**Consequence.** `python traceproof.py` now has to be run from `legacy/`.
-
-## D-002: Python 3.12 with a uv workspace
-
-One lockfile covers separately installable packages. The SDK depends only on HTTPX, so
-instrumenting an application does not pull in the server's dependencies. Development is
-pinned to 3.12 because `pgserver` publishes no wheels for later versions.
-
-## D-003: Missing ground truth is `UNAVAILABLE`, not a failure
-
-`Outcome` has four values: `PASSED`, `FAILED`, `UNAVAILABLE` and `ERROR`. Pass rates divide by
-measured results only. In `Expectation`, `None` means unlabelled and `[]` means that none are
-expected, because the two lead to different metrics.
-
-**Trade-off.** A pass rate alone can hide low coverage, so reports must show the unavailable
-and error counts beside it.
-
-## D-004: Integration tests use real PostgreSQL, not SQLite
-
-The schema relies on JSONB, `ON CONFLICT` and PostgreSQL locking. SQLite would test different
-behaviour. Tests use `TEST_DATABASE_URL` when it is set and an embedded server otherwise.
-
-## D-005: Provider adapters use HTTPX, not vendor SDKs
-
-Four providers share one implementation of timeouts, retries and error types, and tests can
-stub HTTP in one place. **Trade-off.** API changes have to be followed by hand.
-
-## D-006: Quality gates fail closed
-
-A gate whose metric is missing or unknown fails. A misspelled name or an evaluator that never
-ran would otherwise let a regression through.
-
-## D-007: The jobs table is the source of truth, not the broker
-
-Redis carries only job ids. Losing a message delays a job and duplicating one does nothing.
+| Decision | Reason |
+|---|---|
+| The original tool moved to `legacy/`, unmodified | A `traceproof.py` in the root would hide the `traceproof` package |
+| Python 3.12 and one lockfile with uv | `pgserver`, the embedded PostgreSQL for tests, has no wheels for later versions |
+| The SDK depends only on HTTPX | Tracing an application should not install a server |
+| Missing ground truth is `UNAVAILABLE` | Counting it as 0 or 1 falsifies the mean |
+| Gates fail when their metric is missing | A misspelled name must not let a release through |
+| Integration tests use PostgreSQL, not SQLite | JSONB, `ON CONFLICT` and locks behave differently |
+| Denied access answers 404 | A 403 would confirm that the id exists |
+| Usage is added to hourly totals before traces are deleted | Cost history outlives private content |
+| The worker uses threads | Its work is waiting for providers, and metrics stay in one process |
+| Jobs are sent to Redis after the response | A slow or missing Redis must not delay the request |
+| Rate limits fall back to local memory | An outage of Redis should neither block users nor remove all limits |
+| Login limits per address *and* per account | One stops guessing at many accounts, the other at one account |
+| Telemetry of TraceProof is off by default | Nothing leaves the machine unasked |
+| TypeScript 5, ESLint 9 and TanStack Table 8 are pinned | The plugins in use do not support the next major versions yet |
